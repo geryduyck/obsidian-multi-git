@@ -13,6 +13,9 @@ export const STRINGS = {
     commit: 'Commit',
     newBranch: 'New branch',
     switchBranch: 'Switch branch',
+    fetch: 'Fetch',
+    pull: 'Pull',
+    push: 'Push',
   },
   view: {
     title: 'Multi Git',
@@ -41,9 +44,98 @@ export const STRINGS = {
     fetchHint: 'Check the shared copy for news without changing your files',
     pullHint: "Bring colleagues' changes into your branch",
     pushHint: 'Send your save points to the shared copy',
-    unavailable: 'Not available yet',
+    running: {
+      fetch: 'Fetching from the shared copy...',
+      pull: 'Pulling changes...',
+      push: 'Pushing your save points...',
+    },
+    cancel: 'Cancel',
+    cancelHint: 'The shared copy has not answered for a while. Stop waiting for it.',
+    noRemote: 'This repository has no remote',
+    checking: 'Checking the shared copy...',
+    busyWith: (label: string): string => `Please wait, this is still running: ${label}`,
+    detached: 'You are not on a branch',
+    noCommits: 'Make your first commit before you push',
+    mergePending: 'Resolve the conflicts before you pull',
     refresh: 'Refresh',
     more: 'More actions',
+    /** Names of the operations, shown as the reason why the other buttons wait. */
+    busy: {
+      fetch: 'Fetching from the shared copy',
+      pull: 'Pulling changes',
+      push: 'Pushing your save points',
+    },
+    counters: {
+      tooltip: (incoming: number, outgoing: number, fetched: string | null): string => {
+        const parts: string[] = [];
+        if (incoming > 0) parts.push(`${incoming} incoming`);
+        if (outgoing > 0) parts.push(`${outgoing} outgoing`);
+        const counts = parts.length === 0 ? 'Nothing incoming or outgoing' : parts.join(', ');
+        return `${counts} since last fetch${fetched === null ? '' : ` (fetched ${fetched})`}`;
+      },
+    },
+    showDetails: 'Show details',
+    pullAction: 'Pull',
+    notices: {
+      noRepository: 'Select a repository first.',
+      noRemote: 'This repository has no remote.',
+      fetched: (remote: string): string => `Fetched from ${remote}.`,
+      fetchedNews: (remote: string, count: number): string =>
+        count === 1
+          ? `Fetched from ${remote}. 1 new save point is waiting for this branch. Pull to bring it in.`
+          : `Fetched from ${remote}. ${count} new save points are waiting for this branch. Pull to bring them in.`,
+      upToDate: 'Already up to date.',
+      pulled: (branch: string): string => `Pulled the latest changes into ${branch}.`,
+      pulledAndRestored: (branch: string): string => `Pulled the latest changes into ${branch} and brought your parked changes back.`,
+      conflict: 'The pull brought changes you need to decide on. The files show in the Changes tab.',
+      conflictParked: (branch: string): string =>
+        `The pull brought changes you need to decide on. The files show in the Changes tab. Your own changes stay parked on ${branch}.`,
+      mergePending: 'A merge is waiting for your decision. Resolve the conflicts first, then pull again.',
+      pushed: (branch: string, remote: string): string => `Pushed ${branch} to ${remote}.`,
+      pushedFirst: (branch: string, remote: string): string => `Pushed ${branch} to ${remote}. It now follows ${remote}/${branch}.`,
+      nothingToPush: 'Nothing new to push.',
+      cancelled: {
+        fetch: 'Fetch cancelled.',
+        pull: 'Pull cancelled.',
+        push: 'Push cancelled.',
+      },
+    },
+    errors: {
+      auth: 'Git could not log in to the remote. Check your git credentials outside Obsidian.',
+      nonFastForward: 'Someone else pushed first. Pull, then push again.',
+      noUpstream: 'This branch is not on the shared copy yet. Push it first, then you can pull.',
+      noRemote: (remote: string): string => `Multi Git could not find the shared copy "${remote}". Check that the remote exists and that its address is right.`,
+      timeout: 'The shared copy did not answer in time. Check your internet connection and try again.',
+      network: 'Multi Git could not reach the shared copy. Check your internet connection and try again.',
+      conflict: 'The pull brought changes you need to decide on.',
+      dirtyTree: 'Commit or park your changes first.',
+      notARepo: 'This folder is not a git repository any more.',
+      gitMissing: 'Git could not be started. Check the git program in the settings.',
+      detached: 'You are not on a branch. Switch to a branch first.',
+      noCommits: 'Make your first commit before you push.',
+      unknown: 'Git could not finish this. Choose Show details to read what git said.',
+    },
+  },
+  pullGuard: {
+    title: 'Commit or park your changes first',
+    message: (count: number, from: string): string =>
+      `Git cannot bring in the latest changes while ${count === 1 ? '1 file has' : `${count} files have`} unfinished changes${from === '' ? '' : ` on ${from}`}. What should happen first?`,
+    commitFirst: 'Commit first',
+    commitFirstHint: 'Save these changes as a commit on the branch you are on. Then Multi Git pulls.',
+    park: 'Park changes and pull',
+    parkHint: (): string => 'Put the changes aside, pull, and bring them back afterwards.',
+    cancel: 'Cancel',
+  },
+  errorDetails: {
+    title: 'Details',
+    intro: 'This is what git reported. Copy it if you need to ask someone for help.',
+    commandLabel: 'Command',
+    outputLabel: 'What git said',
+    empty: 'Git did not report any details.',
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Could not copy',
+    close: 'Close',
   },
   tabs: {
     listLabel: 'Sections',
@@ -160,6 +252,8 @@ export const STRINGS = {
     createBranchUnavailable: 'Creating a branch is not available right now',
     pendingSwitch: (target: string): string => `After you commit, Multi Git switches to ${target}.`,
     pendingSwitchCancel: 'Cancel the switch',
+    pendingPull: 'After you commit, Multi Git pulls the latest changes.',
+    pendingPullCancel: 'Cancel the pull',
     stageAllConfirm: {
       title: 'Stage all and commit?',
       message: 'Nothing is staged yet. Multi Git will add all your changes, new files included, and commit them together.',

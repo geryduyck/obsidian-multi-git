@@ -6,7 +6,7 @@ import type { DiscoveryResult } from '../../../src/core/discovery/RepoDiscovery'
 import type { RepoInfo } from '../../../src/core/repo/types';
 import { Sidebar } from '../../../src/ui/sidebar/Sidebar';
 import type { SidebarHost } from '../../../src/ui/sidebar/SidebarHost';
-import { createFakeChangesHost } from '../../helpers/fakeHost';
+import { createFakeChangesHost, type FakeChangesHost } from '../../helpers/fakeHost';
 import { createFakeStore, fakeRepo, type FakeStore, statusOutput } from '../../helpers/fakeStore';
 import { installObsidianDomHelpers, Menu } from '../../stubs/obsidian';
 
@@ -16,11 +16,13 @@ interface Recorder {
   host: SidebarHost;
   calls: string[];
   activeTab: { value: TabId };
+  fake: FakeChangesHost;
 }
 
 function createHost(fake: FakeStore, activeTab: TabId = 'changes'): Recorder {
   const calls: string[] = [];
   const tab = { value: activeTab };
+  const changesHost = createFakeChangesHost();
   const host: SidebarHost = {
     store: fake.store,
     getActiveTab: () => tab.value,
@@ -33,9 +35,9 @@ function createHost(fake: FakeStore, activeTab: TabId = 'changes'): Recorder {
     openSettings: () => calls.push('settings'),
     openRepoFolder: (repo: RepoInfo) => calls.push(`folder:${repo.vaultPath}`),
     switchToSingleMode: () => calls.push('single'),
-    ...createFakeChangesHost().members,
+    ...changesHost.members,
   };
-  return { host, calls, activeTab: tab };
+  return { host, calls, activeTab: tab, fake: changesHost };
 }
 
 describe('Sidebar', () => {
@@ -183,28 +185,48 @@ describe('Sidebar', () => {
       expect(container.querySelector('[aria-label="Current branch"] .mgit-chip__label')?.textContent).toBe('main');
     });
 
-    it('has Fetch, Pull and Push switched off for now, with refresh and the overflow button next to them', async () => {
+    it('has Fetch, Pull and Push switched on (the repository has a remote), with refresh and the overflow button next to them', async () => {
       show(await ready());
+      await settle();
 
       const labels = Array.from(container.querySelectorAll('.mgit-sync__group .mgit-icon-button')).map((el) => [
         el.textContent,
         el.getAttribute('aria-disabled'),
       ]);
       expect(labels).toEqual([
-        ['Fetch', 'true'],
-        ['Pull', 'true'],
-        ['Push', 'true'],
+        ['Fetch', null],
+        ['Pull', null],
+        ['Push', null],
       ]);
       expect(container.querySelector('[aria-label="Refresh"]')).not.toBeNull();
       expect(container.querySelector('[aria-label="More actions"]')).not.toBeNull();
     });
 
-    it('does nothing when a disabled sync button is clicked', async () => {
-      const { calls } = show(await ready());
+    it('runs the action of the button that is clicked for the selected repository', async () => {
+      const { fake } = show(await ready());
+      await settle();
 
-      container.querySelector<HTMLButtonElement>('.mgit-sync__group .mgit-icon-button')?.click();
+      for (const button of Array.from(container.querySelectorAll<HTMLButtonElement>('.mgit-sync__group .mgit-icon-button'))) button.click();
 
-      expect(calls).toEqual([]);
+      expect(fake.syncCalls).toEqual(['fetch:clients/acme', 'pull:clients/acme', 'push:clients/acme']);
+    });
+
+    it('shows the commits that wait to be fetched or pushed next to the branch chip, and nothing when the branch has no upstream', async () => {
+      const fake = await ready();
+      fake.status.set(
+        'clients/acme',
+        '# branch.oid 1111111111111111111111111111111111111111\n# branch.head feature/intro\n# branch.upstream origin/feature/intro\n# branch.ab +1 -2\n',
+      );
+      show(fake);
+      await settle();
+
+      const row = container.querySelector('.mgit-header__branch');
+      expect(row?.querySelector('[aria-label="Current branch"]')).not.toBeNull();
+      expect(Array.from(row?.querySelectorAll('.mgit-counters__count') ?? []).map((el) => el.textContent)).toEqual(['2', '1']);
+
+      fake.store.select('clients/beta');
+      await settle();
+      expect(row?.querySelector('.mgit-counters')?.classList.contains('mgit-hidden')).toBe(true);
     });
 
     it('opens the overflow menu with Rescan, Open repository folder and Settings, and each entry does its job', async () => {

@@ -48,6 +48,7 @@ export class ChangesPanel {
   private readonly listsEl: HTMLElement;
   private readonly pendingEl: HTMLElement;
   private readonly pendingText: HTMLElement;
+  private readonly pendingCancel: HTMLElement;
   private readonly layoutButton: IconButton;
   private readonly commitBox: CommitBox;
   private readonly unsubscribe: (() => void)[] = [];
@@ -79,6 +80,7 @@ export class ChangesPanel {
     this.pendingEl = this.el.createDiv({ cls: 'mgit-pending', attr: { role: 'status' } });
     this.pendingText = this.pendingEl.createSpan({ cls: 'mgit-pending__text' });
     const giveUp = this.pendingEl.createEl('button', { cls: 'mgit-pending__cancel', text: STRINGS.commitBox.pendingSwitchCancel, attr: { type: 'button' } });
+    this.pendingCancel = giveUp;
     giveUp.addEventListener('click', () => {
       const id = this.host.store.selectedRepoId;
       if (id !== null) this.host.pendingSwitch.cancel(id);
@@ -172,7 +174,9 @@ export class ChangesPanel {
     const id = this.host.store.selectedRepoId;
     const pending = id === null ? null : this.host.pendingSwitch.get(id);
     this.pendingEl.hidden = pending === null;
-    this.pendingText.setText(pending ? STRINGS.commitBox.pendingSwitch(pending.target) : '');
+    const pulling = pending?.kind === 'pull';
+    this.pendingText.setText(pending ? (pulling ? STRINGS.commitBox.pendingPull : STRINGS.commitBox.pendingSwitch(pending.target)) : '');
+    this.pendingCancel.setText(pulling ? STRINGS.commitBox.pendingPullCancel : STRINGS.commitBox.pendingSwitchCancel);
   }
 
   private render(): void {

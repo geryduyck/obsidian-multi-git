@@ -21,6 +21,11 @@ export interface GitRunnerConfig {
   env: NodeJS.ProcessEnv;
   /** Same as `env` plus `GIT_OPTIONAL_LOCKS=0`, for commands that only read. */
   readOnlyEnv: NodeJS.ProcessEnv;
+  /**
+   * The environment of a command that talks to a remote. `sshCommand` is the `core.sshCommand` of the
+   * repository (null when it has none): the user's own command stays in charge, only without prompts.
+   */
+  networkEnv(sshCommand: string | null): NodeJS.ProcessEnv;
 }
 
 export interface ExecResult {
@@ -72,7 +77,17 @@ export const PASS_THROUGH_GIT_VARIABLES: ReadonlySet<string> = new Set([
  */
 export const DROPPED_VARIABLES: ReadonlySet<string> = new Set(['EDITOR', 'VISUAL', 'PAGER', 'SSH_ASKPASS', 'PREFIX']);
 
-const SSH_BATCH_MODE = 'ssh -o BatchMode=yes';
+const SSH_BATCH_OPTION = '-o BatchMode=yes';
+
+/**
+ * The `GIT_SSH_COMMAND` that never waits for a password or a question: `ssh -o BatchMode=yes`. When the user has a
+ * `core.sshCommand` (a key file, a jump host), that command is kept and only the option is added. An environment
+ * variable beats the configuration in git, so leaving the command out would silently drop the user's choice.
+ */
+export function sshBatchCommand(configured?: string | null): string {
+  const own = configured?.trim() ?? '';
+  return own === '' ? `ssh ${SSH_BATCH_OPTION}` : `${own} ${SSH_BATCH_OPTION}`;
+}
 
 /** Pulls the PATH out of the output of the login shell command. Returns null when the markers are missing. */
 export function parseLoginShellPath(stdout: string): string[] | null {
@@ -115,13 +130,21 @@ function pathKey(env: NodeJS.ProcessEnv): string {
  * The environment for every git call (technical plan 3.1):
  *
  *   GIT_TERMINAL_PROMPT=0   git never waits for a password
- *   GIT_SSH_COMMAND         `ssh -o BatchMode=yes`, only when the user has not set GIT_SSH_COMMAND or GIT_SSH
+ *   GCM_INTERACTIVE=never   Git Credential Manager never opens a window
+ *   GIT_SSH_COMMAND         `ssh -o BatchMode=yes` (after the user's `core.sshCommand`, see `sshCommand`), only when
+ *                           the user has not set GIT_SSH_COMMAND or GIT_SSH
  *   LC_ALL=C                messages are English, so errors can be matched
  *   GIT_OPTIONAL_LOCKS=0    only for read-only calls: status never takes the index lock
  */
 export function buildGitEnv(
   baseEnv: NodeJS.ProcessEnv,
-  options: { pathEntries: readonly string[]; readOnly: boolean; platform?: NodeJS.Platform },
+  options: {
+    pathEntries: readonly string[];
+    readOnly: boolean;
+    platform?: NodeJS.Platform;
+    /** The `core.sshCommand` of the repository, when known. Only used when the user has no GIT_SSH_COMMAND or GIT_SSH. */
+    sshCommand?: string | null;
+  },
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -136,7 +159,8 @@ export function buildGitEnv(
   env[pathKey(env)] = options.pathEntries.join(pathSeparator);
 
   env.GIT_TERMINAL_PROMPT = '0';
-  if (!env.GIT_SSH_COMMAND && !env.GIT_SSH) env.GIT_SSH_COMMAND = SSH_BATCH_MODE;
+  env.GCM_INTERACTIVE = 'never';
+  if (!env.GIT_SSH_COMMAND && !env.GIT_SSH) env.GIT_SSH_COMMAND = sshBatchCommand(options.sshCommand);
   env.LC_ALL = 'C';
   if (options.readOnly) env.GIT_OPTIONAL_LOCKS = '0';
   return env;
@@ -235,10 +259,12 @@ export class GitEnvironment {
 
   /** Binary and environments for GitRunner. Valid after a successful `check()`; before that it falls back to plain `git`. */
   runnerConfig(): GitRunnerConfig {
+    const pathEntries = this.pathEntries;
     this.config ??= {
       binary: this.lastCheck?.path ?? (this.binaryOverride === '' ? 'git' : this.expandHome(this.binaryOverride)),
-      env: buildGitEnv(this.baseEnv, { pathEntries: this.pathEntries, readOnly: false, platform: this.platform }),
-      readOnlyEnv: buildGitEnv(this.baseEnv, { pathEntries: this.pathEntries, readOnly: true, platform: this.platform }),
+      env: buildGitEnv(this.baseEnv, { pathEntries, readOnly: false, platform: this.platform }),
+      readOnlyEnv: buildGitEnv(this.baseEnv, { pathEntries, readOnly: true, platform: this.platform }),
+      networkEnv: (sshCommand) => buildGitEnv(this.baseEnv, { pathEntries, readOnly: false, platform: this.platform, sshCommand }),
     };
     return this.config;
   }

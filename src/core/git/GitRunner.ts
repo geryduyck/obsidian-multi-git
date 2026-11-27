@@ -1,12 +1,25 @@
-import { type SimpleGit, simpleGit } from 'simple-git';
+import { type SimpleGit, simpleGit,type SimpleGitOptions } from 'simple-git';
 
 import { toGitError } from './errors';
 import type { GitRunnerConfig } from './GitEnvironment';
 
+/** What a caller may ask of a command that talks to a remote. */
+export interface RawOptions {
+  /**
+   * The command talks to a remote: it runs with the network environment (never a prompt, the user's own
+   * `core.sshCommand` kept) and git prints its progress, so a slow transfer is not mistaken for a silent hang.
+   */
+  network?: boolean;
+  /** Stops the git process when the signal is aborted. The command then fails. */
+  signal?: AbortSignal;
+  /** Called whenever git reports the progress of a transfer (a percentage line). Only with `network`. */
+  onProgress?: () => void;
+}
+
 /** Runs git commands in one repository. The interface the rest of the core depends on, so tests can supply a fake. */
 export interface GitCommandRunner {
   /** Runs a command that may change the repository. Callers wrap these in the repository's OperationQueue. */
-  raw(args: readonly string[]): Promise<string>;
+  raw(args: readonly string[], options?: RawOptions): Promise<string>;
   /** Runs a command that only reads (git does not take optional locks, so a status never blocks a commit). */
   read(args: readonly string[]): Promise<string>;
 }
@@ -19,6 +32,11 @@ const FIXED_CONFIG = ['core.quotePath=false'];
 
 export type SimpleGitFactory = typeof simpleGit;
 
+export interface GitRunnerOptions {
+  /** How long a git process may stay silent before it is stopped. Replaceable for tests. */
+  blockTimeoutMs?: number;
+}
+
 /**
  * One repository's gateway to git, built on simple-git's `raw()`.
  *
@@ -27,24 +45,30 @@ export type SimpleGitFactory = typeof simpleGit;
  */
 export class GitRunner implements GitCommandRunner {
   private instances: { config: GitRunnerConfig; normal: SimpleGit; readOnly: SimpleGit } | null = null;
+  /** The `core.sshCommand` of this repository, read once per environment configuration. */
+  private ssh: { config: GitRunnerConfig; command: Promise<string | null> } | null = null;
+  private readonly blockTimeoutMs: number;
 
   constructor(
     readonly baseDir: string,
     private readonly getConfig: () => GitRunnerConfig,
     private readonly factory: SimpleGitFactory = simpleGit,
-  ) {}
+    options: GitRunnerOptions = {},
+  ) {
+    this.blockTimeoutMs = options.blockTimeoutMs ?? BLOCK_TIMEOUT_MS;
+  }
 
-  raw(args: readonly string[]): Promise<string> {
-    return this.run(args, false);
+  raw(args: readonly string[], options?: RawOptions): Promise<string> {
+    return this.run(args, false, options);
   }
 
   read(args: readonly string[]): Promise<string> {
     return this.run(args, true);
   }
 
-  private async run(args: readonly string[], readOnly: boolean): Promise<string> {
+  private async run(args: readonly string[], readOnly: boolean, options?: RawOptions): Promise<string> {
     try {
-      const git = this.instance(readOnly);
+      const git = options?.network ? await this.networkInstance(options) : this.instance(readOnly);
       return await git.raw([...args]);
     } catch (error) {
       throw toGitError(error, args);
@@ -64,7 +88,38 @@ export class GitRunner implements GitCommandRunner {
     return readOnly ? this.instances.readOnly : this.instances.normal;
   }
 
-  private create(config: GitRunnerConfig, env: NodeJS.ProcessEnv): SimpleGit {
+  /**
+   * A one-off instance for a command that talks to a remote. It carries the abort signal and the progress handler of
+   * that command, which simple-git only accepts when an instance is made, and the environment with the user's own
+   * `core.sshCommand` in front of the BatchMode option.
+   */
+  private async networkInstance(options: RawOptions): Promise<SimpleGit> {
+    const config = this.getConfig();
+    const sshCommand = await this.sshCommandOf(config);
+    const onProgress = options.onProgress;
+    return this.create(config, config.networkEnv(sshCommand), {
+      abort: options.signal,
+      progress: onProgress
+        ? () => {
+            onProgress();
+          }
+        : undefined,
+    });
+  }
+
+  /** `git config --get core.sshCommand` in this repository (it reads the global and system files too). Null when unset. */
+  private sshCommandOf(config: GitRunnerConfig): Promise<string | null> {
+    if (this.ssh?.config !== config) {
+      const command = this.read(['config', '--get', 'core.sshCommand']).then(
+        (output) => (output.trim() === '' ? null : output.trim()),
+        () => null,
+      );
+      this.ssh = { config, command };
+    }
+    return this.ssh.command;
+  }
+
+  private create(config: GitRunnerConfig, env: NodeJS.ProcessEnv, extra: Partial<SimpleGitOptions> = {}): SimpleGit {
     // simple-git blocks GIT_* variables unless they are named here. These are the ones the
     // environment builder chose itself (or the user's own, such as GIT_SSH_COMMAND), not user input.
     const allowEnvironment = Object.keys(env).filter((key) => key.toUpperCase().startsWith('GIT_'));
@@ -72,13 +127,14 @@ export class GitRunner implements GitCommandRunner {
       baseDir: this.baseDir,
       binary: config.binary,
       maxConcurrentProcesses: 4,
-      timeout: { block: BLOCK_TIMEOUT_MS },
+      timeout: { block: this.blockTimeoutMs },
       config: FIXED_CONFIG,
       allowConfig: ['core.quotePath'],
       allowEnvironment,
       // The binary path comes from the user's own settings or from our PATH search. It is started
       // without a shell, so characters such as spaces and brackets are harmless.
       unsafe: { allowUnsafeCustomBinary: true },
+      ...extra,
     }).env(env);
   }
 }

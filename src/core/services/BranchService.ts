@@ -312,7 +312,8 @@ export class BranchService {
         return { remoteDeleted: false, remoteError: null };
       }
       try {
-        await runner.raw(['push', remoteName, '--delete', branch]);
+        // It talks to the remote: the network environment keeps the user's own ssh command (key file, jump host).
+        await runner.raw(['push', remoteName, '--delete', branch], { network: true });
         return { remoteDeleted: true, remoteError: null };
       } catch (error) {
         return { remoteDeleted: false, remoteError: firstLine(error) };

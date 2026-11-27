@@ -1,8 +1,9 @@
 import type { RemoteBranch, RepoInfo } from '../../src/core/repo/types';
 import type { ChangesApi } from '../../src/core/services/ChangesService';
 import type { DiffRequest } from '../../src/core/services/DiffService';
+import type { SyncActivity } from '../../src/core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../../src/ui/modals/ConfirmModal';
-import type { BranchActionsApi, BranchColoursApi, ChangesSettings, PendingSwitchApi, SidebarHost } from '../../src/ui/sidebar/SidebarHost';
+import type { BranchActionsApi, BranchColoursApi, ChangesSettings, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
 
 /** The Changes-tab members of a `SidebarHost`, with everything recorded. Spread it into a host and use the recorders in assertions. */
 export interface FakeChangesHost {
@@ -19,6 +20,7 @@ export interface FakeChangesHost {
     | 'branchActions'
     | 'colours'
     | 'pendingSwitch'
+    | 'sync'
     | 'getRemoteName'
   >;
   /** Branch actions that were asked for, in call order: `switch:feature/x`, `create:project`, `delete:feature/x`, ... */
@@ -29,6 +31,11 @@ export interface FakeChangesHost {
   pending: { target: string } | null;
   pendingChanged(): void;
   cancelled: string[];
+  /** The network action that runs now, as the sync buttons see it. Set it and call `activityChanged()`. */
+  activity: SyncActivity | null;
+  activityChanged(): void;
+  /** `fetch:project`, `pull:project`, `push:project`, `cancel:project` in call order. */
+  syncCalls: string[];
   /** `stage:a.md`, `commit:message`, ... in call order. */
   calls: string[];
   settings: ChangesSettings;
@@ -43,7 +50,13 @@ export interface FakeChangesHost {
 /** A fake for the part of the host that the Changes tab uses. The changes service only records what it was asked. */
 export function createFakeChangesHost(): FakeChangesHost {
   const pendingListeners = new Set<() => void>();
+  const activityListeners = new Set<() => void>();
   const fake: FakeChangesHost = {
+    activity: null,
+    activityChanged: () => {
+      for (const listener of [...activityListeners]) listener();
+    },
+    syncCalls: [],
     branchCalls: [],
     colours: {},
     pending: null,
@@ -136,7 +149,33 @@ export function createFakeChangesHost(): FakeChangesHost {
     },
   };
 
+  const sync: SyncApi = {
+    fetch: (id) => {
+      fake.syncCalls.push(`fetch:${id ?? ''}`);
+      return Promise.resolve();
+    },
+    pull: (id) => {
+      fake.syncCalls.push(`pull:${id ?? ''}`);
+      return Promise.resolve();
+    },
+    push: (id) => {
+      fake.syncCalls.push(`push:${id ?? ''}`);
+      return Promise.resolve();
+    },
+    cancel: (id) => {
+      fake.syncCalls.push(`cancel:${id}`);
+    },
+    activity: () => fake.activity,
+    onActivityChange: (listener) => {
+      activityListeners.add(listener);
+      return () => {
+        activityListeners.delete(listener);
+      };
+    },
+  };
+
   fake.members = {
+    sync,
     branchActions,
     colours,
     pendingSwitch,

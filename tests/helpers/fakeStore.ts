@@ -23,6 +23,8 @@ export interface FakeStore {
   status: Map<string, string>;
   /** What the branch service reports per repository id. Without an entry: the repository has `main` only, and main is the default branch. */
   branches: Map<string, BranchSnapshot>;
+  /** The names `git remote` prints, for every repository. Empty it for a repository without a remote. */
+  remotes: string[];
 }
 
 /** A repository that has a `main` branch only. */
@@ -44,6 +46,7 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
   const git = { check: GIT_OK };
   const status = new Map<string, string>();
   const branches = new Map<string, BranchSnapshot>();
+  const remotes = ['origin'];
   const store = new RepoStore({
     loadBranches: (id) => Promise.resolve(branches.get(id) ?? mainOnlySnapshot()),
     checkGit: () => Promise.resolve(git.check),
@@ -51,7 +54,7 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
     createRunner: (info) => ({
       raw: () => Promise.resolve(''),
       read: (args) => {
-        if (args[0] === 'remote') return Promise.resolve('origin\n');
+        if (args[0] === 'remote') return Promise.resolve(remotes.map((name) => `${name}\n`).join(''));
         // Questions that answer "no" by printing nothing: no merge in progress.
         if (args[0] === 'rev-parse' || args[0] === 'symbolic-ref') return Promise.resolve('');
         const output = status.get(info.id) ?? statusOutput('main');
@@ -61,5 +64,5 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
     }),
     ...options,
   });
-  return { store, discovery, git, status, branches };
+  return { store, discovery, git, status, branches, remotes };
 }

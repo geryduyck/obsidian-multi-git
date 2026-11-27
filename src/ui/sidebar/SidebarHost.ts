@@ -3,6 +3,7 @@ import type { RepoStore } from '../../core/repo/RepoStore';
 import type { RemoteBranch, RepoInfo } from '../../core/repo/types';
 import type { ChangesApi } from '../../core/services/ChangesService';
 import type { DiffRequest } from '../../core/services/DiffService';
+import type { SyncActivity } from '../../core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 
 /** Everything the user can do with branches. The plugin implements it with dialogs and the branch services; tests supply a recorder. */
@@ -26,14 +27,31 @@ export interface BranchColoursApi {
   colourOfRemote(repoId: string, remoteRef: string): string | null;
 }
 
-/** A switch that waits for the user to commit ("Commit first"). */
+/** What waits for the user to commit: a branch switch or a pull. */
+export type PendingKind = 'switch' | 'pull';
+
+/** A switch or a pull that waits for the user to commit ("Commit first"). */
 export interface PendingSwitchApi {
-  /** The switch that waits in this repository, or null. */
-  get(repoId: string): { target: string } | null;
-  /** Gives the switch up. The branch stays as it is. */
+  /** The action that waits in this repository, or null. `kind` is 'switch' when it is left out. */
+  get(repoId: string): { target: string; kind?: PendingKind } | null;
+  /** Gives the wait up. The branch stays as it is, nothing is pulled. */
   cancel(repoId: string): void;
-  /** Calls `listener` when a switch starts or ends waiting. Returns the function that stops listening. */
+  /** Calls `listener` when an action starts or ends waiting. Returns the function that stops listening. */
   onChange(listener: () => void): () => void;
+}
+
+/** What the header buttons and the commands need to fetch, pull and push, with the dialogs and notices that go with them. */
+export interface SyncApi {
+  /** Each action works on the given repository, or on the selected one. */
+  fetch(repoId?: string): Promise<void>;
+  pull(repoId?: string): Promise<void>;
+  push(repoId?: string): Promise<void>;
+  /** Stops the network action that runs in a repository (the button offers this after 60 seconds without progress). */
+  cancel(repoId: string): void;
+  /** The network action that runs in a repository now, or null. */
+  activity(repoId: string): SyncActivity | null;
+  /** Calls `listener` when an action starts, stalls or ends. Returns the function that stops listening. */
+  onActivityChange(listener: () => void): () => void;
 }
 
 /** The two settings the Changes tab asks about while it works. */
@@ -80,6 +98,8 @@ export interface SidebarHost {
   readonly branchActions: BranchActionsApi;
   readonly colours: BranchColoursApi;
   readonly pendingSwitch: PendingSwitchApi;
+  /** Fetch, pull, push and cancel. */
+  readonly sync: SyncApi;
   /** The name of the remote ("origin"), a setting. */
   getRemoteName(): string;
 }

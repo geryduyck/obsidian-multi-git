@@ -17,7 +17,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M1 Environment, discovery, repo selection | done |
 | M2 Changes tab | done |
 | M3 Branches | done |
-| M4 Sync | not started |
+| M4 Sync | done |
 | M5 Conflict resolution | not started |
 | M6 Merge into main | not started |
 | M7 Reviews | not started |
@@ -63,11 +63,21 @@ None yet.
 
 ## M3: branches
 - Status: done
-- Commit: M3 commit on `main` (see `git log`)
+- Commit: b925290
 - Summary: BranchService (single for-each-ref read, create/switch/rename/delete with service-enforced protection), default branch detection, BranchColourService, ParkedChangesService (per-branch stash), SwitchFlow with injected guard, BranchesPanel, BranchChip popover, Create/Rename/Colour/SwitchGuard modals, status bar item, folder menu, commands, palette and main-branch settings.
 - Main files: src/core/services/{BranchService,ParkedChangesService,SwitchFlow,BranchColourService}.ts, src/core/git/{branchParser,stashParser}.ts, src/ui/sidebar/{BranchesPanel,BranchChip}.ts, src/ui/modals/*Branch*.ts, src/ui/integration/{StatusBarItem,folderMenu,BranchActions}.ts
 - Tests: +246 (904 total), all gates green: yes (orchestrator run; delete and rename force flags reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #13
 - Known issues: parked-restore conflict flow is M5 (until then only a notice plus the Conflicts group, switching away is blocked); parked changes of a deleted branch stay in the stash list with no UI; remote delete runs inside the repo queue (slow network blocks other operations up to 60 s); counting versus main runs one rev-list per branch (4 at a time) and the list is not windowed, so hundreds of branches may be slow; the dropdown dot for a never-selected repo is neutral until its branches are read.
+
+## M4: sync
+- Status: done
+- Commit: M4 commit on `main` (see `git log`)
+- Summary: SyncService (fetch --prune, pull --no-rebase, push with upstream, never forced), PullFlow with the dirty guard (park, pull, restore), lastFetchedAt from FETCH_HEAD, ahead/behind counters with tooltip, enabled Fetch/Pull/Push buttons with spinner and Cancel after 60 s of silence, friendly error messages with "Show details", core.sshCommand honoured, GCM_INTERACTIVE=never, commands fetch/pull/push.
+- Main files: src/core/services/{SyncService,PullFlow}.ts, src/core/git/fetchHead.ts, src/ui/sidebar/{SyncButtons,AheadBehind}.ts, src/ui/integration/{SyncActions,syncErrors}.ts, src/ui/modals/ErrorDetailsModal.ts
+- Tests: +130 (1034 total), all gates green: yes (orchestrator run; push, pull and fetch call sites reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #14
+- Known issues: for M5, after a park-and-pull that ends in a conflict the parked changes stay parked and nothing restores them when the merge finishes; a user's `core.askPass` could still open a dialog (the 60 s silence limit ends it); a cancel during the merge step of `git pull` is untested; remote branch delete still runs inside the repo queue.
 

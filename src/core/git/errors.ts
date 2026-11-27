@@ -7,8 +7,9 @@
  *   conflict        a merge, pull or restore stopped on conflicts
  *   dirtyTree       uncommitted changes stand in the way
  *   notARepo        the folder is not a git repository (or no longer exists)
- *   noRemote        the remote does not exist
+ *   noRemote        the remote does not exist (or the address it points to has no repository)
  *   timeout         the command stopped answering and was cancelled
+ *   network         the remote could not be reached (no internet, unknown host, connection refused)
  *   gitMissing      the git program could not be started
  *   unknown         anything else: the raw stderr is the only explanation
  */
@@ -21,6 +22,7 @@ export type GitErrorKind =
   | 'notARepo'
   | 'noRemote'
   | 'timeout'
+  | 'network'
   | 'gitMissing'
   | 'unknown';
 
@@ -65,15 +67,19 @@ const KIND_PATTERNS: readonly (readonly [GitErrorKind, RegExp])[] = [
   ['nonFastForward', /\(non-fast-forward\)|\(fetch first\)|Updates were rejected because/i],
   [
     'noUpstream',
-    /has no upstream branch|no tracking information for the current branch|no upstream configured|There is no tracking information/i,
+    /has no upstream branch|no tracking information for the current branch|no upstream configured|There is no tracking information|couldn't find remote ref|but no such ref was fetched/i,
   ],
   [
     'noRemote',
-    /No such remote|does not appear to be a git repository|No configured push destination|No remote repository specified|No remote configured/i,
+    /No such remote|does not appear to be a git repository|No configured push destination|No remote repository specified|No remote configured|repository '[^']*' not found|Repository not found|The requested URL returned error: 404/i,
   ],
   [
     'auth',
     /Authentication failed|could not read (?:Username|Password)|terminal prompts disabled|Permission denied \((?:publickey|keyboard-interactive)|Permission denied, please try again|Host key verification failed|Invalid username or password|HTTP Basic: Access denied|password authentication was removed|The requested URL returned error: (?:401|403)|Access denied/i,
+  ],
+  [
+    'network',
+    /Could not resolve host|Could not resolve hostname|Failed to connect to|Connection refused|Network is unreachable|No route to host|Recv failure|Connection reset|Temporary failure in name resolution|nodename nor servname provided/i,
   ],
 ];
 

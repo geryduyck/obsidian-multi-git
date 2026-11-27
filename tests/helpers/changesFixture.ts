@@ -45,6 +45,12 @@ export interface ChangesFixture {
 }
 
 export interface FixtureOptions {
+  /** Use this existing repository (for example a clone) instead of making a new one. */
+  existingDir?: string;
+  /** How long git may stay silent before it is stopped (default: the real 60 seconds). */
+  blockTimeoutMs?: number;
+  /** Receives every git command that the store's runner is asked to run (`raw: fetch origin`, `read: status ...`). */
+  log?: string[];
   /** Make an initial commit with README.md. Default true. */
   commits?: boolean;
   /** Hook that runs before an operation reads or changes files (the "save open notes" step). */
@@ -55,11 +61,13 @@ export interface FixtureOptions {
 /** A real repository in a throw-away folder, a RepoStore that runs real git on it, and the Changes and Diff services. */
 export async function createChangesFixture(options: FixtureOptions = {}): Promise<ChangesFixture> {
   const sandbox = options.sandbox ?? createSandbox();
-  const dir = sandbox.path('vault', 'project');
-  mkdirSync(dir, { recursive: true });
-  sandbox.git(dir, 'init');
-  setIdentity(sandbox, dir, { name: 'Test Person', email: 'test.person@example.test' });
-  if (options.commits !== false) commitFile(sandbox, dir, 'README.md', '# Project\n', 'Initial commit');
+  const dir = options.existingDir ?? sandbox.path('vault', 'project');
+  if (options.existingDir === undefined) {
+    mkdirSync(dir, { recursive: true });
+    sandbox.git(dir, 'init');
+    setIdentity(sandbox, dir, { name: 'Test Person', email: 'test.person@example.test' });
+    if (options.commits !== false) commitFile(sandbox, dir, 'README.md', '# Project\n', 'Initial commit');
+  }
 
   const repo: RepoInfo = { id: 'project', name: 'project', vaultPath: 'project', absPath: dir };
   const overrides: Record<string, string> = {};
@@ -70,7 +78,21 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
   const store = new RepoStore({
     checkGit: () => Promise.resolve(GIT_OK),
     discover: () => Promise.resolve({ status: 'ok', repos: [repo] }),
-    createRunner: (info) => new GitRunner(info.absPath, () => sandboxRunnerConfig(sandbox)),
+    createRunner: (info) => {
+      const runner = new GitRunner(info.absPath, () => sandboxRunnerConfig(sandbox), undefined, { blockTimeoutMs: options.blockTimeoutMs });
+      const { log } = options;
+      if (!log) return runner;
+      return {
+        raw: (args, rawOptions) => {
+          log.push(`raw: ${args.join(' ')}`);
+          return runner.raw(args, rawOptions);
+        },
+        read: (args) => {
+          log.push(`read: ${args.join(' ')}`);
+          return runner.read(args);
+        },
+      };
+    },
     loadBranches: (id, loadOptions) => {
       if (!services.branches) throw new Error('The branch service is not ready.');
       return services.branches.snapshot(id, loadOptions);

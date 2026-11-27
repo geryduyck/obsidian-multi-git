@@ -22,5 +22,6 @@ export function sandboxRunnerConfig(sandbox: { env: NodeJS.ProcessEnv }, binary 
     binary,
     env: buildGitEnv(sandbox.env, { pathEntries, readOnly: false }),
     readOnlyEnv: buildGitEnv(sandbox.env, { pathEntries, readOnly: true }),
+    networkEnv: (sshCommand) => buildGitEnv(sandbox.env, { pathEntries, readOnly: false, sshCommand }),
   };
 }

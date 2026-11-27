@@ -47,3 +47,12 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - With a real remote: "Check out" a remote branch, delete the remote branch, rename a branch that has an upstream.
 - A branch created or switched in a terminal shows up when the window regains focus.
 
+### M4
+
+- Spinner on the sync button turns; after 60 s of silence (use a black-hole remote address) the button turns into "Cancel" and cancelling works. Buttons look right in light and dark themes, branch chip and counters share one row at a narrow sidebar width.
+- Notices with buttons (Pull, Show details) display and dismiss; the details dialog selects and copies.
+- Real credentials: a private HTTPS remote with no stored credentials gives the friendly message and no window. Check Git Credential Manager and an ssh key via `core.sshCommand`.
+- Pull with unsaved edits in an open note: the guard dialog, then the note updates after "Park changes and pull".
+- Pull conflict: the Conflicts group appears and Pull stays disabled until it is resolved.
+- Fetch, Pull and Push commands in the command palette. Ahead/behind tooltip shows "fetched N minutes ago", also after a fetch made in a terminal.
+

@@ -8,6 +8,7 @@ import {
   mergePathEntries,
   parseGitVersion,
   parseLoginShellPath,
+  sshBatchCommand,
   UNIX_FALLBACK_PATHS,
   WINDOWS_FALLBACK_PATHS,
 } from '../../../src/core/git/GitEnvironment';
@@ -37,15 +38,42 @@ describe('mergePathEntries', () => {
 describe('buildGitEnv', () => {
   const entries = ['/opt/homebrew/bin', '/usr/bin'];
 
-  it('sets the four variables of technical plan 3.1', () => {
+  it('sets the variables of technical plan 3.1, and keeps Git Credential Manager from opening a window', () => {
     const env = buildGitEnv({ HOME: '/home/me' }, { pathEntries: entries, readOnly: true });
 
     expect(env.GIT_TERMINAL_PROMPT).toBe('0');
+    expect(env.GCM_INTERACTIVE).toBe('never');
     expect(env.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes');
     expect(env.LC_ALL).toBe('C');
     expect(env.GIT_OPTIONAL_LOCKS).toBe('0');
     expect(env.PATH).toBe('/opt/homebrew/bin:/usr/bin');
     expect(env.HOME).toBe('/home/me');
+  });
+
+  it('never lets Git Credential Manager be interactive, whatever the user has in the environment', () => {
+    expect(buildGitEnv({ GCM_INTERACTIVE: 'always' }, { pathEntries: entries, readOnly: false }).GCM_INTERACTIVE).toBe('never');
+    expect(buildGitEnv({}, { pathEntries: entries, readOnly: false }).GCM_INTERACTIVE).toBe('never');
+  });
+
+  it("builds on the user's core.sshCommand instead of replacing it: the command stays, BatchMode is added", () => {
+    const withKey = buildGitEnv({}, { pathEntries: entries, readOnly: false, sshCommand: 'ssh -i ~/.ssh/work_ed25519 -o IdentitiesOnly=yes' });
+    const spaces = buildGitEnv({}, { pathEntries: entries, readOnly: false, sshCommand: '  /usr/bin/ssh -F /tmp/config  ' });
+    const none = buildGitEnv({}, { pathEntries: entries, readOnly: false, sshCommand: null });
+    const empty = buildGitEnv({}, { pathEntries: entries, readOnly: false, sshCommand: '   ' });
+
+    expect(withKey.GIT_SSH_COMMAND).toBe('ssh -i ~/.ssh/work_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes');
+    expect(spaces.GIT_SSH_COMMAND).toBe('/usr/bin/ssh -F /tmp/config -o BatchMode=yes');
+    expect(none.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes');
+    expect(empty.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes');
+    expect(sshBatchCommand()).toBe('ssh -o BatchMode=yes');
+  });
+
+  it('the environment variables of the user come before core.sshCommand', () => {
+    const variable = buildGitEnv({ GIT_SSH_COMMAND: 'ssh -i ~/.ssh/own' }, { pathEntries: entries, readOnly: false, sshCommand: 'ssh -i ~/.ssh/config' });
+    const program = buildGitEnv({ GIT_SSH: '/usr/local/bin/my-ssh' }, { pathEntries: entries, readOnly: false, sshCommand: 'ssh -i ~/.ssh/config' });
+
+    expect(variable.GIT_SSH_COMMAND).toBe('ssh -i ~/.ssh/own');
+    expect(program.GIT_SSH_COMMAND).toBeUndefined();
   });
 
   it('adds GIT_OPTIONAL_LOCKS only for read-only calls', () => {
@@ -123,6 +151,19 @@ describe('GitEnvironment.check', () => {
     expect(check).toEqual({ ok: true, path: '/opt/tools/bin/git', version: '2.50.0', error: null });
     expect(environment.runnerConfig().binary).toBe('/opt/tools/bin/git');
     expect(environment.runnerConfig().env.PATH).toBe(['/opt/tools/bin', '/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin'].join(':'));
+  });
+
+  it('hands out the network environment of a repository: the same as the normal one, with its core.sshCommand', async () => {
+    const environment = createFakeGitEnvironment();
+    await environment.check();
+
+    const config = environment.runnerConfig();
+
+    expect(config.env.GIT_SSH_COMMAND).toBe('ssh -o BatchMode=yes');
+    expect(config.networkEnv('ssh -i ~/.ssh/work').GIT_SSH_COMMAND).toBe('ssh -i ~/.ssh/work -o BatchMode=yes');
+    expect(config.networkEnv(null)).toEqual(config.env);
+    expect(config.networkEnv('ssh -i ~/.ssh/work').GIT_OPTIONAL_LOCKS).toBeUndefined();
+    expect(config.networkEnv(null).GCM_INTERACTIVE).toBe('never');
   });
 
   it('merges the login shell PATH, the process PATH and the usual install folders, in that order and without duplicates', async () => {

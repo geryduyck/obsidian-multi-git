@@ -112,3 +112,10 @@ Entry format:
 - Why: keeps parked changes and colours with their branch, works on macOS and Windows file systems, and protects the default branch.
 - Impact for the user: main stays neutral grey/fixed; everything else behaves as in the plans.
 
+## #14 (M4) Sync choices beyond the plans
+- Plan said: error kinds listed in TP 3.2; a 60 s no-progress limit; conflicts start the conflict flow.
+- Problem: offline use (DNS failure, connection refused) read badly under `unknown` or `timeout`; git is silent during long transfers so a silence limit would kill slow fetches; with nothing new to fetch, git prints a pull conflict only on stdout.
+- Chosen: added error kind `network` and patterns for "repository not found" and "couldn't find remote ref"; `--progress` on every network command; conflicts are detected from the repository state (`MERGE_HEAD`) rather than from the error; "Show details" strips progress lines; a push also sets the upstream when the upstream has another name (after a rename); `core.sshCommand` is read once per repo and combined with BatchMode; `GCM_INTERACTIVE=never`.
+- Why: makes "no progress for 60 s" mean what it says, and gives the user clear messages when offline.
+- Impact for the user: friendlier offline messages; renamed branches repoint their upstream on first push.
+

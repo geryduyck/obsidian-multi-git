@@ -187,7 +187,11 @@ export interface RepoState {
   parkedRestore: ParkedRestoreState | null;
   /** True while a merge waits to be finished. Null until the status was read. The conflict milestone adds parked-change restores. */
   mergeInProgress: boolean | null;
-  /** When the remote was last fetched (milliseconds since 1970). Filled in by the sync milestone. */
+  /**
+   * When the remote was last fetched (milliseconds since 1970): the modification time of `.git/FETCH_HEAD`, so a
+   * fetch made in a terminal counts, or the time of the last fetch of this session when there is no `FETCH_HEAD`.
+   * Null when it is not known.
+   */
   lastFetchedAt: number | null;
   /** Label of the operation that runs now, for the spinner tooltip. */
   busyLabel: string | null;

@@ -54,3 +54,20 @@
   line-height: 16px;
   text-align: center;
 }
+
+/* A running network action turns the icon of its button round */
+.mgit-icon-button--spinning .mgit-icon-button__icon {
+  animation: mgit-spin 1s linear infinite;
+}
+
+@keyframes mgit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mgit-icon-button--spinning .mgit-icon-button__icon {
+    animation-duration: 4s;
+  }
+}

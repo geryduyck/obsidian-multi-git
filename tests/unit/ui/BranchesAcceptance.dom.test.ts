@@ -256,7 +256,7 @@ describe('Branches acceptance (functional plan 7)', () => {
       // Everything is staged for the commit box, which is in view, and the switch has not happened yet.
       expect(f.git('diff', '--cached', '--name-only').split('\n').sort()).toEqual(['README.md', 'draft.md']);
       expect(focused).toBe(1);
-      expect(pending?.get(f.repo.id)).toEqual({ target: 'other' });
+      expect(pending?.get(f.repo.id)).toEqual({ target: 'other', kind: 'switch' });
       expect(currentBranch(f)).toBe('main');
 
       await f.changes.commit(f.repo.id, 'Finish the draft');

@@ -70,10 +70,16 @@ describe('MultiGitPlugin smoke test', () => {
     expect(app.commands.commands.get('multi-git:commit')?.name).toBe('Commit');
     expect(app.commands.commands.get('multi-git:new-branch')?.name).toBe('New branch');
     expect(app.commands.commands.get('multi-git:switch-branch')?.name).toBe('Switch branch');
+    expect(app.commands.commands.get('multi-git:fetch')?.name).toBe('Fetch');
+    expect(app.commands.commands.get('multi-git:pull')?.name).toBe('Pull');
+    expect(app.commands.commands.get('multi-git:push')?.name).toBe('Push');
     expect([...app.commands.commands.keys()].sort()).toEqual([
       'multi-git:commit',
+      'multi-git:fetch',
       'multi-git:new-branch',
       'multi-git:open',
+      'multi-git:pull',
+      'multi-git:push',
       'multi-git:rescan',
       'multi-git:switch-branch',
     ]);
@@ -264,6 +270,37 @@ describe('MultiGitPlugin: branch features', () => {
     await until(() => Modal.opened.length > 0, 'the dialog');
 
     expect((Modal.opened.at(-1) as unknown as { titleEl: HTMLElement }).titleEl.textContent).toBe('New branch');
+  });
+
+  it('"Fetch", "Pull" and "Push" work on the selected repository and say what happened', async () => {
+    const remote = sandbox.path('remote.git');
+    mkdirSync(remote);
+    sandbox.git(remote, 'init', '--bare', '--initial-branch=main');
+    sandbox.git(dir, 'remote', 'add', 'origin', remote);
+    sandbox.git(dir, 'push', '-u', 'origin', 'main');
+    const { app, registered } = await createLoadedPlugin(vault);
+    await until(() => registered.statusBarItems[0]?.textContent === 'projectmain', 'the repository');
+    Notice.reset();
+
+    app.commands.executeCommandById('multi-git:fetch');
+    await until(() => Notice.shown.length > 0, 'the fetch notice');
+    app.commands.executeCommandById('multi-git:pull');
+    await until(() => Notice.shown.length > 1, 'the pull notice');
+    app.commands.executeCommandById('multi-git:push');
+    await until(() => Notice.shown.length > 2, 'the push notice');
+
+    expect(Notice.shown).toEqual(['Fetched from origin.', 'Already up to date.', 'Nothing new to push.']);
+  });
+
+  it('"Fetch" on a repository without a remote says so instead of running git', async () => {
+    const { app, registered } = await createLoadedPlugin(vault);
+    await until(() => registered.statusBarItems[0]?.textContent === 'projectmain', 'the repository');
+    Notice.reset();
+
+    app.commands.executeCommandById('multi-git:fetch');
+    await until(() => Notice.shown.length > 0, 'the notice');
+
+    expect(Notice.shown).toEqual(['This repository has no remote.']);
   });
 
   it('"Commit" shows the sidebar', async () => {

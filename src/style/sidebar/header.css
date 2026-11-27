@@ -35,3 +35,44 @@
     white-space: nowrap;
   }
 }
+
+/* The branch chip and the ahead/behind counters share one row */
+.mgit-header__branch {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.mgit-header__branch .mgit-selector {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mgit-counters {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.mgit-counters__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mgit-counters__item--zero {
+  color: var(--text-faint);
+}
+
+.mgit-counters__icon {
+  display: flex;
+}
+
+.mgit-counters__icon svg {
+  width: var(--icon-xs);
+  height: var(--icon-xs);
+}

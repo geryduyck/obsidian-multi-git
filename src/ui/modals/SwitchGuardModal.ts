@@ -4,10 +4,21 @@ import type { GuardChoice, GuardRequest } from '../../core/services/SwitchFlow';
 import { STRINGS } from '../strings';
 import { BaseModal } from './BaseModal';
 
+/** The words of the dialog. The branch switch and the pull each have their own (the choices are the same). */
+export interface GuardTexts {
+  title: string;
+  message(count: number, from: string, to: string): string;
+  commitFirst: string;
+  commitFirstHint: string;
+  park: string;
+  parkHint(from: string): string;
+  cancel: string;
+}
+
 /**
- * Asks what to do with unfinished changes before the branch changes (functional plan 7.3): commit first,
- * park the changes and switch, or cancel. Closing the dialog any other way is "cancel". `prompt()` resolves
- * once the dialog is closed.
+ * Asks what to do with unfinished changes before the branch changes (functional plan 7.3) or before a pull
+ * (functional plan 8): commit first, park the changes and go on, or cancel. Closing the dialog any other way is
+ * "cancel". `prompt()` resolves once the dialog is closed.
  */
 export class SwitchGuardModal extends BaseModal {
   private commitButton: HTMLButtonElement | null = null;
@@ -17,6 +28,7 @@ export class SwitchGuardModal extends BaseModal {
   constructor(
     app: App,
     private readonly request: GuardRequest,
+    private readonly texts: GuardTexts = STRINGS.switchGuard,
   ) {
     super(app);
   }
@@ -29,7 +41,7 @@ export class SwitchGuardModal extends BaseModal {
   }
 
   protected build(contentEl: HTMLElement): void {
-    const text = STRINGS.switchGuard;
+    const text = this.texts;
     const { request } = this;
     this.setTitle(text.title);
     contentEl.addClass('mgit-modal');

@@ -143,6 +143,9 @@ describe('esbuild.config.mjs', () => {
         'multi-git:commit',
         'multi-git:new-branch',
         'multi-git:switch-branch',
+        'multi-git:fetch',
+        'multi-git:pull',
+        'multi-git:push',
       ]);
       expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff']);
     });

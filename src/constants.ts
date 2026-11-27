@@ -23,6 +23,9 @@ export const COMMAND_ID = {
   commit: 'commit',
   newBranch: 'new-branch',
   switchBranch: 'switch-branch',
+  fetch: 'fetch',
+  pull: 'pull',
+  push: 'push',
 } as const;
 
 /** Fully qualified command ids, as users see them in hotkey settings and as the tests assert them. */
@@ -32,6 +35,9 @@ export const FULL_COMMAND_ID = {
   commit: `${PLUGIN_ID}:${COMMAND_ID.commit}`,
   newBranch: `${PLUGIN_ID}:${COMMAND_ID.newBranch}`,
   switchBranch: `${PLUGIN_ID}:${COMMAND_ID.switchBranch}`,
+  fetch: `${PLUGIN_ID}:${COMMAND_ID.fetch}`,
+  pull: `${PLUGIN_ID}:${COMMAND_ID.pull}`,
+  push: `${PLUGIN_ID}:${COMMAND_ID.push}`,
 } as const;
 
 /** The tabs of the sidebar, in display order. The ids are stored in the plugin data. */

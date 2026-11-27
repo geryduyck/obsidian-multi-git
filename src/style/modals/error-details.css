@@ -1,0 +1,41 @@
+/* "Show details" dialog and the buttons inside a notice */
+
+.mgit-modal__hint {
+  margin: 0 0 var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.mgit-details__label {
+  margin-bottom: var(--size-4-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-details__command {
+  display: block;
+  margin-bottom: var(--size-4-3);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mgit-details__output {
+  max-height: 40vh;
+  margin: 0 0 var(--size-4-3);
+  overflow: auto;
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.mgit-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+}

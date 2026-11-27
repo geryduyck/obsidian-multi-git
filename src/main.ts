@@ -11,17 +11,21 @@ import { BranchService } from './core/services/BranchService';
 import { ChangesService } from './core/services/ChangesService';
 import { DiffService } from './core/services/DiffService';
 import { ParkedChangesService } from './core/services/ParkedChangesService';
+import { PullFlow } from './core/services/PullFlow';
 import { SwitchFlow } from './core/services/SwitchFlow';
+import { SyncService } from './core/services/SyncService';
 import { openInFileManager } from './core/system/openFolder';
 import { DataStore, type SettingKey } from './settings/DataStore';
 import { SettingsTab } from './settings/SettingsTab';
 import { Debouncer } from './shared/scheduler';
+import { showNoticeWithActions } from './ui/integration/actionNotice';
 import { BranchActions, PendingSwitch } from './ui/integration/BranchActions';
 import { EditorFlush } from './ui/integration/EditorFlush';
 import { registerFolderMenu } from './ui/integration/folderMenu';
 import { openDiff, openRepoFile } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
 import { StatusBarItem } from './ui/integration/StatusBarItem';
+import { SyncActions } from './ui/integration/SyncActions';
 import { BranchSwitcherModal } from './ui/modals/BranchSwitcherModal';
 import { ConfirmModal } from './ui/modals/ConfirmModal';
 import { orderBranches } from './ui/sidebar/branchList';
@@ -53,6 +57,8 @@ export default class MultiGitPlugin extends Plugin {
   private branchService!: BranchService;
   private pendingSwitch!: PendingSwitch;
   private branchActions!: BranchActions;
+  private syncService!: SyncService;
+  private syncActions!: SyncActions;
   private statusBar!: StatusBarItem;
 
   /** Resolves when the scan that starts with the workspace has finished. Handy for tests. */
@@ -151,6 +157,37 @@ export default class MultiGitPlugin extends Plugin {
       focusCommitBox: () => this.focusCommitBox(),
     });
 
+    this.syncService = new SyncService({
+      store: this.repoStore,
+      labels: STRINGS.sync.busy,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      beforeWorkingTreeChange,
+    });
+    this.register(() => {
+      this.syncService.destroy();
+    });
+    this.syncActions = new SyncActions({
+      app: this.app,
+      store: this.repoStore,
+      sync: this.syncService,
+      pullFlow: new PullFlow({
+        store: this.repoStore,
+        sync: this.syncService,
+        parked,
+        getRemoteName: () => this.dataStore.settings.remoteName,
+      }),
+      pending: this.pendingSwitch,
+      changes: this.changes,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      notify: (message) => {
+        new Notice(message);
+      },
+      notifyWithActions: (message, actions) => {
+        showNoticeWithActions(message, actions);
+      },
+      focusCommitBox: () => this.focusCommitBox(),
+    });
+
     this.watchSettings();
 
     this.registerView(VIEW_TYPE_SIDEBAR, (leaf) => new MultiGitView(leaf, this.createHost()));
@@ -194,6 +231,28 @@ export default class MultiGitPlugin extends Plugin {
       name: STRINGS.commands.switchBranch,
       callback: () => {
         void this.openBranchSwitcher();
+      },
+    });
+
+    this.addCommand({
+      id: COMMAND_ID.fetch,
+      name: STRINGS.commands.fetch,
+      callback: () => {
+        void this.syncActions.fetch();
+      },
+    });
+    this.addCommand({
+      id: COMMAND_ID.pull,
+      name: STRINGS.commands.pull,
+      callback: () => {
+        void this.syncActions.pull();
+      },
+    });
+    this.addCommand({
+      id: COMMAND_ID.push,
+      name: STRINGS.commands.push,
+      callback: () => {
+        void this.syncActions.push();
       },
     });
 
@@ -303,7 +362,10 @@ export default class MultiGitPlugin extends Plugin {
       if (keys.some((key) => SCAN_SETTINGS.includes(key))) rescanSoon.trigger();
       // The remote decides which branch is the main one: look again.
       if (keys.includes('remoteName') && this.repoStore.selectedRepoId !== null) {
-        void this.repoStore.refreshBranches(this.repoStore.selectedRepoId, { recomputeDefault: true });
+        const id = this.repoStore.selectedRepoId;
+        void this.repoStore.refreshBranches(id, { recomputeDefault: true });
+        // The Fetch, Pull and Push buttons depend on whether this remote exists.
+        this.repoStore.notifyBranchesChanged(id);
       }
     });
     this.register(stop);
@@ -360,6 +422,7 @@ export default class MultiGitPlugin extends Plugin {
       branchActions: this.branchActions,
       colours: this.colours,
       pendingSwitch: this.pendingSwitch,
+      sync: this.syncActions,
       getRemoteName: () => this.dataStore.settings.remoteName,
     };
   }

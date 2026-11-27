@@ -682,16 +682,26 @@ export abstract class PluginSettingTab {
 /** Records every message so tests can assert what the user was told. Call `Notice.reset()` between tests. */
 export class Notice {
   static readonly shown: string[] = [];
+  /** Every notice that was created, so a test can reach the buttons of one. Cleared by `Notice.reset()`. */
+  static readonly created: Notice[] = [];
+
+  /** The element of the message. Code that adds buttons to a notice appends them here, like with the real one. */
+  readonly messageEl: HTMLElement = createStubElement();
+  hidden = false;
 
   constructor(message: string | DocumentFragment, _timeout?: number) {
     Notice.shown.push(typeof message === 'string' ? message : (message.textContent ?? ''));
+    Notice.created.push(this);
   }
 
   static reset(): void {
     Notice.shown.length = 0;
+    Notice.created.length = 0;
   }
 
-  hide(): void {}
+  hide(): void {
+    this.hidden = true;
+  }
 
   setMessage(message: string | DocumentFragment): this {
     Notice.shown.push(typeof message === 'string' ? message : (message.textContent ?? ''));

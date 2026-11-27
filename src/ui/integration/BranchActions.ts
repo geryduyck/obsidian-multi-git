@@ -14,20 +14,21 @@ import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import { CreateBranchModal } from '../modals/CreateBranchModal';
 import { RenameBranchModal } from '../modals/RenameBranchModal';
 import { SwitchGuardModal } from '../modals/SwitchGuardModal';
-import type { BranchActionsApi, PendingSwitchApi } from '../sidebar/SidebarHost';
+import type { BranchActionsApi, PendingKind, PendingSwitchApi } from '../sidebar/SidebarHost';
 import { STRINGS } from '../strings';
 
 const text = STRINGS.branches;
 
 interface Pending {
   target: string;
+  kind: PendingKind;
   startKey: string | null;
   resolve: (committed: boolean) => void;
 }
 
 /**
- * The switch that waits for a commit ("Commit first", functional plan 7.3). It watches the repository: once HEAD
- * moves (a commit, also one made in a terminal) the waiting switch continues; `cancel` gives it up.
+ * The switch (or pull) that waits for a commit ("Commit first", functional plan 7.3 and 8). It watches the
+ * repository: once HEAD moves (a commit, also one made in a terminal) the waiting action continues; `cancel` gives it up.
  */
 export class PendingSwitch implements PendingSwitchApi {
   private readonly waiting = new Map<string, Pending>();
@@ -40,9 +41,9 @@ export class PendingSwitch implements PendingSwitchApi {
     });
   }
 
-  get(repoId: string): { target: string } | null {
+  get(repoId: string): { target: string; kind: PendingKind } | null {
     const pending = this.waiting.get(repoId);
-    return pending ? { target: pending.target } : null;
+    return pending ? { target: pending.target, kind: pending.kind } : null;
   }
 
   cancel(repoId: string): void {
@@ -56,12 +57,12 @@ export class PendingSwitch implements PendingSwitchApi {
     };
   }
 
-  /** Starts waiting. Resolves true once HEAD moved, false when the wait was cancelled. A switch that waited before is cancelled. */
-  begin(repoId: string, target: string): Promise<boolean> {
+  /** Starts waiting. Resolves true once HEAD moved, false when the wait was cancelled. An action that waited before is cancelled. */
+  begin(repoId: string, target: string, kind: PendingKind = 'switch'): Promise<boolean> {
     this.finish(repoId, false);
     const status = this.store.getState(repoId)?.status ?? null;
     return new Promise<boolean>((resolve) => {
-      this.waiting.set(repoId, { target, startKey: status ? headKey(status.branch) : null, resolve });
+      this.waiting.set(repoId, { target, kind, startKey: status ? headKey(status.branch) : null, resolve });
       this.notify();
     });
   }
@@ -90,6 +91,25 @@ export class PendingSwitch implements PendingSwitchApi {
   private notify(): void {
     for (const listener of [...this.listeners]) listener();
   }
+}
+
+/** What "Commit first" needs: stage everything, bring the commit box into view, and wait for the commit. */
+export interface CommitFirstDeps {
+  changes: Pick<ChangesApi, 'stageAll'>;
+  pending: Pick<PendingSwitch, 'begin'>;
+  /** Brings the Changes tab and its commit box into view and puts the cursor in the message field. */
+  focusCommitBox: () => Promise<void>;
+}
+
+/**
+ * "Commit first" of the dirty guard (a switch or a pull): stages everything so that the commit box can commit at
+ * once, brings the box into view, and resolves true once a commit was made (false when the user gave up).
+ */
+export async function commitFirst(deps: CommitFirstDeps, repoId: string, target: string, kind: PendingKind): Promise<boolean> {
+  await deps.changes.stageAll(repoId);
+  const waiting = deps.pending.begin(repoId, target, kind);
+  await deps.focusCommitBox();
+  return waiting;
 }
 
 export interface BranchActionsDeps {
@@ -262,16 +282,10 @@ export class BranchActions implements BranchActionsApi {
   }
 
   private ui(): SwitchUi {
-    const { app, changes, pending, focusCommitBox } = this.deps;
+    const { app } = this.deps;
     return {
       guard: (request) => new SwitchGuardModal(app, request).prompt(),
-      commitFirst: async (repoId, request) => {
-        // Stage everything, so that the commit box can commit at once, and bring the box into view.
-        await changes.stageAll(repoId);
-        const waiting = pending.begin(repoId, request.to);
-        await focusCommitBox();
-        return waiting;
-      },
+      commitFirst: (repoId, request) => commitFirst(this.deps, repoId, request.to, 'switch'),
     };
   }
 

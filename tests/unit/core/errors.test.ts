@@ -11,6 +11,17 @@ const TABLE: readonly (readonly [string, GitErrorKind, string])[] = [
   ['Host key verification failed.\nfatal: Could not read from remote repository.', 'auth', 'unknown host key'],
   ["remote: Invalid username or password.\nfatal: Authentication failed for 'https://example.test/x.git/'", 'auth', 'token expired'],
   ["fatal: unable to access 'https://example.test/x.git/': The requested URL returned error: 403", 'auth', 'http 403'],
+  ["fatal: could not read Username for 'http://127.0.0.1:41234': terminal prompts disabled", 'auth', 'a remote that asks for a login, with prompts off'],
+  ['remote: HTTP Basic: Access denied\nfatal: Authentication failed for', 'auth', 'gitlab style'],
+  // network
+  ["fatal: unable to access 'https://example.test/x.git/': Could not resolve host: example.test", 'network', 'offline (http)'],
+  ['ssh: Could not resolve hostname example.test: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.', 'network', 'offline (ssh)'],
+  ["fatal: unable to access 'http://127.0.0.1:1/x.git/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server", 'network', 'connection refused'],
+  ['ssh: connect to host example.test port 22: Connection refused\nfatal: Could not read from remote repository.', 'network', 'ssh refused'],
+  ['ssh: connect to host example.test port 22: Network is unreachable', 'network', 'no network'],
+  ["fatal: unable to access 'https://example.test/x.git/': Recv failure: Connection reset by peer", 'network', 'connection dropped'],
+  // timeout (a slow network is "did not answer", not "cannot be reached")
+  ["fatal: unable to access 'https://example.test/x.git/': Failed to connect to example.test port 443 after 75003 ms: Connection timed out", 'timeout', 'connect timeout'],
   // nonFastForward
   [
     "To example.test:team/repo.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'example.test:team/repo.git'",
@@ -26,6 +37,8 @@ const TABLE: readonly (readonly [string, GitErrorKind, string])[] = [
     'push without upstream',
   ],
   ['There is no tracking information for the current branch.\nPlease specify which branch you want to merge with.', 'noUpstream', 'pull without upstream'],
+  ["fatal: couldn't find remote ref feature/x", 'noUpstream', 'pull a branch the remote does not have'],
+  ["Your configuration specifies to merge with the ref 'refs/heads/x'\nfrom the remote, but no such ref was fetched.", 'noUpstream', 'upstream branch was deleted'],
   // conflict
   ['CONFLICT (content): Merge conflict in notes/plan.md\nAutomatic merge failed; fix conflicts and then commit the result.', 'conflict', 'merge'],
   ['error: Pulling is not possible because you have unmerged files.', 'conflict', 'pull with unmerged files'],
@@ -47,6 +60,8 @@ const TABLE: readonly (readonly [string, GitErrorKind, string])[] = [
   ["fatal: No such remote 'origin'", 'noRemote', 'no such remote'],
   ['fatal: No configured push destination.', 'noRemote', 'push without a remote'],
   ['fatal: No remote repository specified.  Please, specify either a URL or a remote name', 'noRemote', 'pull without a remote'],
+  ["remote: Repository not found.\nfatal: repository 'https://example.test/team/repo.git/' not found", 'noRemote', 'address has no repository'],
+  ["fatal: unable to access 'https://example.test/team/repo.git/': The requested URL returned error: 404", 'noRemote', 'http 404'],
   // timeout
   ['block timeout reached', 'timeout', 'simple-git silence timeout'],
   ['ssh: connect to host example.test port 22: Operation timed out', 'timeout', 'network timeout'],

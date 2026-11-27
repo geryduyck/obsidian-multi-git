@@ -3,6 +3,7 @@ import { Menu } from 'obsidian';
 import { TAB_IDS, type TabId } from '../../constants';
 import { PopoverGroup } from '../../shared/PopoverGroup';
 import { STRINGS } from '../strings';
+import { AheadBehind } from './AheadBehind';
 import { BranchChip } from './BranchChip';
 import { BranchesPanel } from './BranchesPanel';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
@@ -88,8 +89,11 @@ export class Sidebar {
 
     const header = this.root.createDiv({ cls: 'mgit-header' });
     const selector = new RepoSelector(header, this.host.store, this.popovers, (repoId, branch) => this.host.colours.colourOf(repoId, branch));
-    const branch = new BranchChip(header, this.host, this.popovers);
-    const sync = new SyncButtons(header, {
+    // The branch chip and the counters of commits that wait to be fetched or pushed share one row.
+    const branchRow = header.createDiv({ cls: 'mgit-header__branch' });
+    const branch = new BranchChip(branchRow, this.host, this.popovers);
+    const counters = new AheadBehind(branchRow, this.host);
+    const sync = new SyncButtons(header, this.host, {
       onRefresh: () => {
         void this.host.store.refreshSelected();
       },
@@ -132,7 +136,7 @@ export class Sidebar {
     const branches = branchesElement ? new BranchesPanel(branchesElement, this.host) : null;
     branchesElement?.addClass('mgit-panel--fill');
 
-    this.parts.push(selector, branch, sync, tabs);
+    this.parts.push(selector, branch, counters, sync, tabs);
     if (changes) this.parts.push(changes);
     if (branches) this.parts.push(branches);
     this.parts.push(this.fillPlaceholders());

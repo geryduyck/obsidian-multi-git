@@ -2,6 +2,7 @@ import { type EventArgs, TypedEmitter, type Unsubscribe } from '../../shared/emi
 import { Debouncer, type Scheduler, windowScheduler } from '../../shared/scheduler';
 import type { DiscoveryResult } from '../discovery/RepoDiscovery';
 import { toGitError } from '../git/errors';
+import { readFetchHeadTime, readGitDir } from '../git/fetchHead';
 import type { GitCheck } from '../git/GitEnvironment';
 import type { GitCommandRunner } from '../git/GitRunner';
 import { OperationQueue } from '../git/OperationQueue';
@@ -90,6 +91,8 @@ export class RepoStore {
   private readonly statusReads = new Map<string, { started: number; applied: number }>();
   /** The same for the branch reads. */
   private readonly branchReads = new Map<string, { started: number; applied: number }>();
+  /** The git folder of each repository (it never moves, so it is asked once). */
+  private readonly gitDirs = new Map<string, string>();
   private readonly now: () => number;
   private readonly summaryTtlMs: number;
   private readonly scheduler: Scheduler;
@@ -275,7 +278,10 @@ export class RepoStore {
       if (!this.states.has(repo.id)) this.states.set(repo.id, emptyRepoState());
       // A repository keeps its queue, but runners follow the (possibly moved) repository.
       const context = this.contexts.get(repo.id);
-      if (context && context.info.absPath !== repo.absPath) this.dropContext(repo.id);
+      if (context && context.info.absPath !== repo.absPath) {
+        this.dropContext(repo.id);
+        this.gitDirs.delete(repo.id);
+      }
     }
     for (const id of [...this.states.keys()]) {
       if (ids.has(id)) continue;
@@ -284,6 +290,7 @@ export class RepoStore {
       this.summaryLoads.delete(id);
       this.statusReads.delete(id);
       this.branchReads.delete(id);
+      this.gitDirs.delete(id);
       this.statusDebouncers.get(id)?.cancelPending();
       this.statusDebouncers.delete(id);
       this.dropContext(id);
@@ -371,11 +378,14 @@ export class RepoStore {
     await Promise.all(Array.from({ length: Math.min(SUMMARY_CONCURRENCY, queue.length) }, worker));
   }
 
-  /** Refreshes what is known about the selected repository: the full status, the branches and the list of remotes. */
+  /**
+   * Refreshes what is known about the selected repository: the full status, the branches, the list of remotes and
+   * the time of the last fetch. Never fetches: Multi Git does no background or automatic fetch.
+   */
   async refreshSelected(): Promise<void> {
     const id = this.selectedRepoId;
     if (id === null) return;
-    await Promise.all([this.refreshStatus(id), this.refreshBranches(id), this.loadRemotes(id)]);
+    await Promise.all([this.refreshStatus(id), this.refreshBranches(id), this.refreshRemotes(id), this.refreshLastFetched(id)]);
   }
 
   // -- branches --------------------------------------------------------------------------------
@@ -536,7 +546,8 @@ export class RepoStore {
     this.emitter.emit('statusChanged', id);
   }
 
-  private async loadRemotes(id: string): Promise<void> {
+  /** Reads the names of the configured remotes (`git remote`). The sync buttons are switched off when there is none. */
+  async refreshRemotes(id: string): Promise<void> {
     const state = this.states.get(id);
     const context = this.context(id);
     if (!state || !context) return;
@@ -550,6 +561,28 @@ export class RepoStore {
     } catch {
       // Without the list of remotes the sync buttons stay as they are; the summary reports the real problem.
     }
+  }
+
+  /**
+   * Reads when the remote was last fetched from the modification time of `.git/FETCH_HEAD`, so a fetch made in a
+   * terminal counts. `fallback` (milliseconds since 1970) is used when there is no `FETCH_HEAD`, for example the
+   * time of the fetch that just ran; otherwise the value that is known stays.
+   */
+  async refreshLastFetched(id: string, fallback: number | null = null): Promise<void> {
+    const state = this.states.get(id);
+    const context = this.context(id);
+    if (!state || !context) return;
+
+    let gitDir = this.gitDirs.get(id) ?? null;
+    if (gitDir === null) {
+      gitDir = await readGitDir(context.runner, context.info.absPath);
+      if (gitDir !== null) this.gitDirs.set(id, gitDir);
+    }
+    const modified = gitDir === null ? null : await readFetchHeadTime(gitDir);
+    const next = modified ?? fallback ?? state.lastFetchedAt;
+    if (next === state.lastFetchedAt) return;
+    state.lastFetchedAt = next;
+    this.emitter.emit('statusChanged', id);
   }
 
   /** Removes every listener and subscription. */
