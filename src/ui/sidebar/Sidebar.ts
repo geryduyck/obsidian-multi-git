@@ -9,6 +9,7 @@ import { BranchesPanel } from './BranchesPanel';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
 import { ConflictBanner, ConflictStrip } from './ConflictBanner';
 import { RepoSelector } from './RepoSelector';
+import { ReviewsPanel } from './ReviewsPanel';
 import type { SidebarHost } from './SidebarHost';
 import { renderStateView } from './StateView';
 import { SyncButtons } from './SyncButtons';
@@ -20,7 +21,7 @@ interface Part {
 
 /**
  * The content of the Multi Git view: the header (repository dropdown, branch chip, sync buttons),
- * the tab strip with its four panels, or a full-panel message when there is no repository to show.
+ * the tab strip with its four panels (the History tab is still a placeholder), or a full-panel message when there is no repository to show.
  * It rebuilds itself when the list of repositories changes.
  */
 export class Sidebar {
@@ -156,21 +157,33 @@ export class Sidebar {
     const branches = branchesElement ? new BranchesPanel(branchesElement, this.host) : null;
     branchesElement?.addClass('mgit-panel--fill');
 
+    // The Reviews tab keeps its badge up to date, also while another tab is in front.
+    const reviewsElement = this.panels.get('reviews');
+    const reviews = reviewsElement
+      ? new ReviewsPanel(reviewsElement, this.host, {
+          onCount: (count) => {
+            tabs.setBadge('reviews', count);
+          },
+        })
+      : null;
+    reviewsElement?.addClass('mgit-panel--fill');
+
     this.parts.push(selector, branch, counters, sync, tabs, strip);
     if (banner) this.parts.push(banner);
     if (changes) this.parts.push(changes);
     if (branches) this.parts.push(branches);
+    if (reviews) this.parts.push(reviews);
     this.parts.push(this.fillPlaceholders());
     void this.host.store.refreshSelected();
   }
 
   /**
-   * The History and Reviews tabs have no content yet. They say what they will hold, or, in a repository
+   * The History tab has no content yet. It says what it will hold, or, in a repository
    * without commits, that the first commit comes first (functional plan 4.3).
    */
   private fillPlaceholders(): Part {
     const { store } = this.host;
-    const targets = (['history', 'reviews'] as const).flatMap((id) => {
+    const targets = (['history'] as const).flatMap((id) => {
       const panel = this.panels.get(id);
       return panel ? [{ id, el: panel.createDiv({ cls: 'mgit-panel__empty' }) }] : [];
     });

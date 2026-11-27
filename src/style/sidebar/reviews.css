@@ -1,0 +1,238 @@
+/* Reviews tab: the fetch header, the groups and one card per branch that waits for a review */
+
+.mgit-reviews {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mgit-reviews__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-2) 0;
+}
+
+.mgit-reviews__fetched {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-reviews__lists {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--size-4-2);
+}
+
+.mgit-reviews__notice {
+  margin: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  background: color-mix(in srgb, var(--color-orange) 14%, transparent);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-panel__hint {
+  padding: 0 var(--size-4-4);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+}
+
+/* Cards */
+
+.mgit-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+}
+
+.mgit-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  padding: var(--size-4-2);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.mgit-review--open {
+  border-color: var(--interactive-accent);
+}
+
+.mgit-review__top {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.mgit-review__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-review__status {
+  flex: 0 0 auto;
+  padding: 0 var(--size-4-2);
+  background: var(--background-modifier-hover);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.mgit-review__status--changes-requested {
+  background: color-mix(in srgb, var(--color-orange) 20%, transparent);
+  color: var(--text-normal);
+}
+
+.mgit-review__status--updated {
+  background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+  color: var(--text-normal);
+}
+
+.mgit-review__status--approved {
+  background: color-mix(in srgb, var(--color-green) 20%, transparent);
+  color: var(--text-normal);
+}
+
+.mgit-review__meta {
+  display: flex;
+  flex-direction: column;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-review__line {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--size-4-2);
+}
+
+.mgit-review__feedback {
+  padding: var(--size-4-1) var(--size-4-2);
+  border-left: 3px solid var(--color-orange);
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-review__feedback-label {
+  color: var(--text-muted);
+}
+
+.mgit-review__feedback-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mgit-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-1);
+}
+
+.mgit-review__button {
+  height: auto;
+  padding: var(--size-2-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-review__button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+/* View changes: what happened on the branch and the files it changed */
+
+.mgit-review__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-1);
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.mgit-review__details[hidden] {
+  display: none;
+}
+
+.mgit-review__heading {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.mgit-review__message {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-review__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mgit-review__entry {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-review__entry-icon {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.mgit-review__entry--note .mgit-review__entry-icon {
+  color: var(--color-orange);
+}
+
+.mgit-review__entry-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mgit-review__entry-title {
+  overflow-wrap: anywhere;
+}
+
+.mgit-review__entry-meta {
+  color: var(--text-muted);
+}
+
+.mgit-review__entry-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mgit-review__details .mgit-file-list {
+  margin-inline: calc(var(--size-4-2) * -1);
+}

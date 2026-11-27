@@ -20,7 +20,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M4 Sync | done |
 | M5 Conflict resolution | done |
 | M6 Merge into main | done |
-| M7 Reviews | not started |
+| M7 Reviews | done |
 | M8 History graph | not started |
 | M9 Polish | not started |
 | Final phase | not started |
@@ -93,11 +93,21 @@ None yet.
 
 ## M6: merge into main
 - Status: done
-- Commit: M6 commit on `main` (see `git log`)
+- Commit: 903336f
 - Summary: MergeService (merge commit, squash, preview, abort), MergeFlow state machine (save notes, dirty guard, switch to main, optional pull main, merge, conflict banner resume, push main, delete branch) reusable with a remote source for M7, squash-conflict variant of the merge context (finish by commit, cancel by `reset --merge`), MergeModal, entry points (row menu, chip popover, command `multi-git:merge-into-main`).
 - Main files: src/core/services/{MergeService,MergeFlow}.ts, src/ui/modals/MergeModal.ts, src/ui/integration/MergeActions.ts
 - Tests: +86 (1265 total), all gates green: yes (orchestrator run; merge, delete and push call sites reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #16
 - Known issues: merge flow state is in memory only (after a restart during a conflict, Finish commits as a plain merge but push and delete do not continue); M7's Approve must fetch before calling `mergeSource` (preview and "pull main first" rely on the last fetch); cancelling a squash after re-editing an already staged file in the editor makes `reset --merge` refuse ("Could not cancel"); a successful merge can show several separate notices; the full suite takes about 120 s.
+
+## M7: reviews
+- Status: done
+- Commit: M7 commit on `main` (see `git log`)
+- Summary: ReviewService (list, author and status from `Multi-Git-Review` trailers, notes written with commit-tree and pushed without checkout, author-side request review via commit-tree and a guarded update-ref), ReviewFlow (fetch, approved note, fetch, MergeFlow with a remote source), ReviewsPanel (Incoming, Outgoing, Approved groups, cards, status badges, inline View changes with diffs), ReviewNoteModal, approve variant of MergeModal, Request review entries and command.
+- Main files: src/core/services/{ReviewService,ReviewFlow}.ts, src/core/git/{reviewTrailers,reviewLog,nameStatus}.ts, src/ui/sidebar/{ReviewsPanel,ReviewCard}.ts, src/ui/modals/ReviewNoteModal.ts, src/ui/integration/ReviewActions.ts
+- Tests: +116 (1381 total), all gates green: yes (orchestrator run; note push and update-ref call sites reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #17
+- Known issues: "Check out to test" does not update an existing local copy that is behind (the reviewer has to Pull); after a rejected author-side push the "Pull" button pulls the current branch, which may not be the shared one; the review list repeats a few cheap git calls on every refresh and does not de-duplicate overlapping calls; "Last fetched" text is redrawn on events only, not on a timer.
 

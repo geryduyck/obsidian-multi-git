@@ -133,3 +133,10 @@ Entry format:
 - Why: avoids refused merges and lost parked changes, and never throws away the only other copy of work.
 - Impact for the user: parked changes on main reappear at the end of the merge rather than at the start.
 
+## #17 (M7) Review choices beyond the plans
+- Plan said: Approve runs MergeFlow with a remote source (default delete for squash); notes pushed as `<sha>:refs/heads/<branch>`; unmerged check with `rev-list --count`.
+- Problem: a bare push of the note would re-create a branch someone deleted on the remote; MergeFlow's remote-source "delete branch" is `deleteBranch`, not `deleteRemoteBranch`; the author-side push only pushed HEAD; review notes would inflate commit counts and squash messages.
+- Chosen: `pushOnto` checks the remote tip with `ls-remote` first (pushed, moved or gone), then fetch and retry once as planned; `MergeDefaults.deleteBranchWhenSquashing` drives the delete default; `SyncService.push` accepts a branch; an approved branch with new commits counts as Open again; review notes are left out of the merge preview; the list uses `for-each-ref --no-merged=<main>`; the Outgoing group is expanded by default; if an approval's merge is cancelled or fails, the notice says the branch stays marked as approved.
+- Why: never resurrects deleted branches, keeps counts honest and keeps approvals meaningful.
+- Impact for the user: small wording differences only.
+

@@ -11,7 +11,7 @@ import { describeUpstream, describeVersusMain, orderBranches } from './branchLis
 import type { SidebarHost } from './SidebarHost';
 
 /** What the Branches tab needs from the host. */
-export type BranchesPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge' | 'getRemoteName'>;
+export type BranchesPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge' | 'reviews' | 'getRemoteName'>;
 
 const text = STRINGS.branches;
 
@@ -19,8 +19,7 @@ const text = STRINGS.branches;
  * The Branches tab (functional plan 7.1): the local branches with colour, ahead and behind compared with main
  * and with the shared copy, parked changes and the date of the last commit; main pinned on top. A click on a
  * row switches to the branch; the row menu has Switch, Merge into main, Request review, Rename, Change colour
- * and Delete. The remote branches sit in a collapsed group with "Check out". Merge and review arrive in later
- * updates and are shown switched off.
+ * and Delete. The remote branches sit in a collapsed group with "Check out".
  */
 export class BranchesPanel {
   readonly el: HTMLElement;
@@ -207,7 +206,13 @@ export class BranchesPanel {
         void this.host.merge.mergeIntoMain(repoId, branch.name);
       },
     });
-    item(text.menu.review, 'git-pull-request', { disabled: text.notAvailableYet });
+    const noRemote = hasRemote(state, this.host.getRemoteName()) === false;
+    item(text.menu.review, 'git-pull-request', {
+      disabled: isMain ? text.menu.reviewMain(main) : noRemote ? text.menu.reviewNoRemote : undefined,
+      onClick: () => {
+        void this.host.reviews.requestReview(repoId, branch.name);
+      },
+    });
     menu.addSeparator();
     item(text.menu.rename, 'pencil', {
       disabled: isMain ? text.menu.renameMain : undefined,

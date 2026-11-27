@@ -11,6 +11,10 @@ let modalSequence = 0;
  * default, or one squashed commit with a message that starts from the commits of the branch), and what happens afterwards: push main
  * (ticked when there is a remote) and delete the branch (not ticked). `prompt()` resolves with the choices, or with null when the
  * dialog was closed without merging.
+ *
+ * When a review is approved (`variant` "approve") it is the same dialog with another title and button. The delete choice then
+ * follows the merge style, because a squash never makes the branch look merged: it starts as the caller said for each style, until
+ * the user ticks or unticks it themselves.
  */
 export class MergeModal extends BaseModal {
   private style: MergeStyle = 'commit';
@@ -18,6 +22,9 @@ export class MergeModal extends BaseModal {
   private messageWrapper: HTMLElement | null = null;
   private pushEl: HTMLInputElement | null = null;
   private deleteEl: HTMLInputElement | null = null;
+  private deleteHintEl: HTMLElement | null = null;
+  /** The user ticked or unticked "delete": the choice no longer follows the merge style. */
+  private deleteTouched = false;
   private remoteCopyEl: HTMLInputElement | null = null;
   private mergeButton: HTMLButtonElement | null = null;
   private firstRadio: HTMLInputElement | null = null;
@@ -42,8 +49,10 @@ export class MergeModal extends BaseModal {
     const text = STRINGS.merge;
     const { request } = this;
     const id = `mgit-merge-${++modalSequence}`;
-    this.setTitle(text.title(request.source.label, request.main));
+    const approving = request.variant === 'approve';
+    this.setTitle(approving ? text.approve.title(request.source.label) : text.title(request.source.label, request.main));
     contentEl.addClass('mgit-modal');
+    if (approving) contentEl.createEl('p', { cls: 'mgit-modal__message', text: text.approve.intro(request.main) });
     contentEl.createEl('p', { cls: 'mgit-modal__message', text: text.summary(request.commits, request.files, request.main) });
 
     // Merge style: two radio buttons, each with a line that says what it does.
@@ -59,6 +68,7 @@ export class MergeModal extends BaseModal {
       input.addEventListener('change', () => {
         if (!input.checked) return;
         this.style = style;
+        this.followStyle();
         this.refresh();
       });
       return input;
@@ -96,7 +106,9 @@ export class MergeModal extends BaseModal {
       checked: request.defaults.deleteBranch,
       disabled: false,
     });
+    this.deleteHintEl = this.deleteEl.closest('label')?.querySelector<HTMLElement>('.mgit-merge__hint') ?? null;
     this.deleteEl.addEventListener('change', () => {
+      this.deleteTouched = true;
       this.refresh();
     });
 
@@ -118,8 +130,8 @@ export class MergeModal extends BaseModal {
     });
     this.mergeButton = actions.createEl('button', {
       cls: 'mod-cta',
-      text: text.merge,
-      attr: { type: 'button', title: text.mergeHint(request.source.label, request.main) },
+      text: approving ? text.approve.confirm : text.merge,
+      attr: { type: 'button', title: approving ? text.approve.confirmHint(request.source.label, request.main) : text.mergeHint(request.source.label, request.main) },
     });
     this.mergeButton.addEventListener('click', () => {
       this.submit();
@@ -159,6 +171,17 @@ export class MergeModal extends BaseModal {
 
   private isValid(): boolean {
     return this.style === 'commit' || (this.messageEl?.value.trim() ?? '') !== '';
+  }
+
+  /** "Delete the branch" starts as the caller said for the chosen style, until the user has made the choice themselves. */
+  private followStyle(): void {
+    const { defaults, variant } = this.request;
+    const wanted = defaults.deleteBranchWhenSquashing;
+    if (wanted === undefined) return;
+    if (this.deleteEl && !this.deleteTouched) this.deleteEl.checked = this.style === 'squash' ? wanted : defaults.deleteBranch;
+    if (this.deleteHintEl && variant === 'approve' && this.request.source.kind === 'remote') {
+      this.deleteHintEl.setText(this.style === 'squash' ? STRINGS.merge.approve.squashDeleteHint : STRINGS.merge.deleteRemoteOnlyHint);
+    }
   }
 
   /** The message only shows for a squash, the remote copy can only be deleted together with the branch, and Merge needs a message for a squash. */

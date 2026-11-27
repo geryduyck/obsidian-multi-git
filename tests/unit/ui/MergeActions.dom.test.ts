@@ -95,6 +95,17 @@ describe('MergeActions: the dialogs and notices around the merge flow (functiona
       expect(started[0]?.request).toEqual({ repoId: 'project', source, defaults });
     });
 
+    it('an approval runs the same flow with the approve wording, and the merge dialogs of the source it is given', async () => {
+      const source: MergeSource = { ref: 'origin/feature-x', label: 'feature-x', kind: 'remote' };
+      const defaults: MergeDefaults = { push: true, deleteBranch: false, deleteRemoteBranch: false, deleteBranchWhenSquashing: true };
+
+      await actions.mergeSource('project', source, defaults, 'approve');
+      await actions.mergeSource('project', source, defaults);
+
+      expect(started[0]?.request).toEqual({ repoId: 'project', source, defaults, variant: 'approve' });
+      expect(started[1]?.request).toEqual({ repoId: 'project', source, defaults });
+    });
+
     it('the command merges the branch you are on', async () => {
       await actions.mergeCurrentIntoMain();
 
@@ -239,6 +250,19 @@ describe('MergeActions: the dialogs and notices around the merge flow (functiona
       actions.report('project', { status: 'cancelled', stage: 'guard', ...ending() });
 
       expect(notices).toEqual(['The merge of feature/intro into main was cancelled. main is back as it was before.', 'Restored your parked changes on main']);
+    });
+
+    it('a merge of a branch from the shared copy that does not happen says that the approval stays on the branch', () => {
+      const remote: MergeSource = { ref: 'origin/feature-x', label: 'feature-x', kind: 'remote' };
+      actions.report('project', { status: 'cancelled', stage: 'dialog', ...ending({ source: remote }) });
+      actions.report('project', { status: 'cancelled', stage: 'conflict', ...ending({ source: remote }) });
+      actions.report('project', { status: 'failed', step: 'merge', error: new Error('boom'), onMain: true, ...ending({ source: remote }) });
+      // A merge of a local branch has no approval to keep.
+      actions.report('project', { status: 'cancelled', stage: 'dialog', ...ending() });
+
+      const stays = 'feature-x stays marked as approved on the shared copy, but it was not merged. Approve it again when you are ready to finish.';
+      expect(notices.filter((notice) => notice === stays)).toHaveLength(3);
+      expect(notices.filter((notice) => notice.includes('stays marked as approved'))).toHaveLength(3);
     });
 
     it('a failure after the switch says plainly that nothing was merged and that the user is now on main', () => {

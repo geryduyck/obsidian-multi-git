@@ -16,6 +16,8 @@ import { MergeFlow } from './core/services/MergeFlow';
 import { MergeService } from './core/services/MergeService';
 import { ParkedChangesService } from './core/services/ParkedChangesService';
 import { PullFlow } from './core/services/PullFlow';
+import { ReviewFlow } from './core/services/ReviewFlow';
+import { ReviewService } from './core/services/ReviewService';
 import { SwitchFlow } from './core/services/SwitchFlow';
 import { SyncService } from './core/services/SyncService';
 import { openInFileManager } from './core/system/openFolder';
@@ -31,6 +33,7 @@ import { registerFolderMenu } from './ui/integration/folderMenu';
 import { MergeActions } from './ui/integration/MergeActions';
 import { openDiff, openRepoFile, openResolver } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
+import { ReviewActions } from './ui/integration/ReviewActions';
 import { StatusBarItem } from './ui/integration/StatusBarItem';
 import { SyncActions } from './ui/integration/SyncActions';
 import { BranchSwitcherModal } from './ui/modals/BranchSwitcherModal';
@@ -68,6 +71,7 @@ export default class MultiGitPlugin extends Plugin {
   private syncService!: SyncService;
   private syncActions!: SyncActions;
   private mergeActions!: MergeActions;
+  private reviewActions!: ReviewActions;
   private conflictService!: ConflictService;
   private conflictActions!: ConflictActions;
   private statusBar!: StatusBarItem;
@@ -224,19 +228,20 @@ export default class MultiGitPlugin extends Plugin {
       focusCommitBox: () => this.focusCommitBox(),
     });
 
+    const mergeFlow = new MergeFlow({
+      store: this.repoStore,
+      merge: new MergeService({ store: this.repoStore, labels: STRINGS.merge.busy, beforeWorkingTreeChange }),
+      switchFlow,
+      sync: this.syncService,
+      branches: this.branchService,
+      parked,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      beforeWorkingTreeChange,
+    });
     this.mergeActions = new MergeActions({
       app: this.app,
       store: this.repoStore,
-      flow: new MergeFlow({
-        store: this.repoStore,
-        merge: new MergeService({ store: this.repoStore, labels: STRINGS.merge.busy, beforeWorkingTreeChange }),
-        switchFlow,
-        sync: this.syncService,
-        branches: this.branchService,
-        parked,
-        getRemoteName: () => this.dataStore.settings.remoteName,
-        beforeWorkingTreeChange,
-      }),
+      flow: mergeFlow,
       pending: this.pendingSwitch,
       changes: this.changes,
       getRemoteName: () => this.dataStore.settings.remoteName,
@@ -248,6 +253,33 @@ export default class MultiGitPlugin extends Plugin {
         this.syncActions.reportError(repoId, error);
       },
       focusCommitBox: () => this.focusCommitBox(),
+    });
+
+    const reviewService = new ReviewService({
+      store: this.repoStore,
+      sync: this.syncService,
+      labels: { note: STRINGS.reviews.busy.note, subjects: STRINGS.reviews.noteSubjects },
+      getRemoteName: () => this.dataStore.settings.remoteName,
+    });
+    this.reviewActions = new ReviewActions({
+      app: this.app,
+      store: this.repoStore,
+      reviews: reviewService,
+      flow: new ReviewFlow({
+        store: this.repoStore,
+        reviews: reviewService,
+        sync: this.syncService,
+        merge: mergeFlow,
+        getRemoteName: () => this.dataStore.settings.remoteName,
+      }),
+      merge: this.mergeActions,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      notify: (message) => {
+        new Notice(message);
+      },
+      reportSyncError: (repoId, error) => {
+        this.syncActions.reportError(repoId, error);
+      },
     });
 
     this.watchSettings();
@@ -337,6 +369,13 @@ export default class MultiGitPlugin extends Plugin {
       name: STRINGS.commands.mergeIntoMain,
       callback: () => {
         void this.mergeActions.mergeCurrentIntoMain();
+      },
+    });
+    this.addCommand({
+      id: COMMAND_ID.requestReview,
+      name: STRINGS.commands.requestReview,
+      callback: () => {
+        void this.reviewActions.requestCurrentBranchReview();
       },
     });
 
@@ -515,6 +554,7 @@ export default class MultiGitPlugin extends Plugin {
       },
       branchActions: this.branchActions,
       merge: this.mergeActions,
+      reviews: this.reviewActions,
       colours: this.colours,
       pendingSwitch: this.pendingSwitch,
       sync: this.syncActions,

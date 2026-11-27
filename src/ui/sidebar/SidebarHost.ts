@@ -4,6 +4,7 @@ import type { RemoteBranch, RepoInfo } from '../../core/repo/types';
 import type { ChangesApi } from '../../core/services/ChangesService';
 import type { ConflictFileInfo } from '../../core/services/ConflictService';
 import type { DiffRequest } from '../../core/services/DiffService';
+import type { ReviewDetails, ReviewList } from '../../core/services/ReviewService';
 import type { SyncActivity } from '../../core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 
@@ -24,6 +25,23 @@ export interface BranchActionsApi {
 export interface MergeApi {
   /** Starts the merge of a local branch into main (the dialog first). Resolves once it ended or is waiting for the conflict banner. */
   mergeIntoMain(repoId: string, branch: string): Promise<void>;
+}
+
+/**
+ * Reviews as the Reviews tab and the branch menus need them (functional plan 11). The plugin implements it with the review service,
+ * the dialogs and the notices; tests supply a recorder. Every method that changes something tells the user itself how it ended.
+ */
+export interface ReviewsApi {
+  /** The branches on the shared copy that wait for a review, as the last fetch left them. */
+  list(repoId: string): Promise<ReviewList>;
+  /** The commits, the notes and the changed files of one branch of the list ("View changes"). */
+  details(repoId: string, branch: string): Promise<ReviewDetails>;
+  /** Asks for a review of a local branch: the dialog (an optional description), then the push. */
+  requestReview(repoId: string, branch: string): Promise<void>;
+  /** The dialog for feedback, then a note on the branch on the shared copy. No checkout is needed. */
+  requestChanges(repoId: string, branch: string): Promise<void>;
+  /** Writes the approval and runs the merge into main for a branch of the shared copy. */
+  approve(repoId: string, branch: string): Promise<void>;
 }
 
 /** Branch colours as the screens need them. `null` is main's neutral colour. */
@@ -125,6 +143,8 @@ export interface SidebarHost {
   readonly branchActions: BranchActionsApi;
   /** Merge a branch into main. */
   readonly merge: MergeApi;
+  /** The Reviews tab: the list, "View changes", request a review, request changes, approve. */
+  readonly reviews: ReviewsApi;
   readonly colours: BranchColoursApi;
   readonly pendingSwitch: PendingSwitchApi;
   /** Fetch, pull, push and cancel. */

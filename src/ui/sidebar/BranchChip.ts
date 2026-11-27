@@ -1,7 +1,7 @@
 import { setIcon } from 'obsidian';
 
 import { isOnDefaultBranch } from '../../core/repo/status';
-import type { LocalBranch, RepoState } from '../../core/repo/types';
+import { hasRemote, type LocalBranch, type RepoState } from '../../core/repo/types';
 import { createColourDot } from '../../shared/ColourDot';
 import { navigateIndex } from '../../shared/listNavigation';
 import { Popover } from '../../shared/Popover';
@@ -12,7 +12,7 @@ import { orderBranches } from './branchList';
 import type { SidebarHost } from './SidebarHost';
 
 /** What the chip needs from the host. */
-export type BranchChipHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge'>;
+export type BranchChipHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge' | 'reviews' | 'getRemoteName'>;
 
 /** How many recent branches the popover lists. */
 const RECENT_LIMIT = 5;
@@ -22,7 +22,7 @@ let chipSequence = 0;
 /**
  * The branch of the selected repository, as a chip with the branch colour. It opens a popover (functional plan
  * 5, technical plan 4.2) with a search field, the recent branches, all branches, and the actions "New branch...",
- * "Merge into main" (for the branch you are on) and "Request review" (which arrives in a later update and is shown switched off).
+ * "Merge into main" and "Request review" (both for the branch you are on).
  * A click on a branch switches to it. Keyboard: Down from the chip or the search field goes into the list;
  * Up, Down, Home and End move; Enter picks; Escape closes; typing in the list goes to the search field.
  */
@@ -242,7 +242,20 @@ export class BranchChip {
         if (current !== null) void this.host.merge.mergeIntoMain(repoId, current);
       },
     });
-    add('review', 'git-pull-request', text.menu.review, { disabled: text.notAvailableYet });
+    const reviewDisabled =
+      current === null
+        ? text.menu.reviewDetached
+        : current === state.defaultBranch
+          ? text.menu.reviewMain(main)
+          : hasRemote(state, this.host.getRemoteName()) === false
+            ? text.menu.reviewNoRemote
+            : undefined;
+    add('review', 'git-pull-request', text.menu.review, {
+      disabled: reviewDisabled,
+      onClick: () => {
+        if (current !== null) void this.host.reviews.requestReview(repoId, current);
+      },
+    });
   }
 
   // -- keyboard --------------------------------------------------------------------------------

@@ -1,0 +1,12 @@
+/* Review note dialog: the text field and its hint */
+
+.mgit-review-note__text {
+  min-height: 8em;
+  resize: vertical;
+  font-family: var(--font-text);
+}
+
+.mgit-field__hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}

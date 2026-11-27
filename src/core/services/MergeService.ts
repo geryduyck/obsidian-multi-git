@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { GitError } from '../git/errors';
 import { readGitDir } from '../git/fetchHead';
 import type { GitCommandRunner } from '../git/GitRunner';
+import { REVIEW_TRAILER } from '../git/reviewTrailers';
 import type { RepoStore } from '../repo/RepoStore';
 import { hasChanges } from '../repo/status';
 import type { RepoInfo } from '../repo/types';
@@ -105,7 +106,10 @@ export class MergeService {
 
   // -- reading ---------------------------------------------------------------------------------
 
-  /** What the dialog shows: how many commits and files the branch would bring into `into`, and the commit subjects. */
+  /**
+   * What the dialog shows: how many commits and files the branch would bring into `into`, and the commit subjects. Review notes
+   * (empty commits that only carry a comment) are not counted and do not appear in the subjects of a squash message.
+   */
   async preview(repoId: string, into: string, source: MergeSource): Promise<MergePreview> {
     const { runner } = this.requireContext(repoId);
     const target = `refs/heads/${into}`;
@@ -113,10 +117,11 @@ export class MergeService {
     if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', target])) === '') throw new MissingBranchError(into);
     if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', ref])) === '') throw new MissingBranchError(source.ref);
 
+    const withoutNotes = ['--invert-grep', `--grep=^${REVIEW_TRAILER}: `];
     const [count, files, subjects] = await Promise.all([
-      runner.read(['rev-list', '--count', `${target}..${ref}`]),
+      runner.read(['rev-list', '--count', ...withoutNotes, `${target}..${ref}`]),
       runner.read(['diff', '--name-only', '-z', `${target}...${ref}`]),
-      runner.read(['log', '--reverse', '--format=%s', '-n', String(SUBJECT_LIMIT), `${target}..${ref}`]),
+      runner.read(['log', '--reverse', '--format=%s', ...withoutNotes, '-n', String(SUBJECT_LIMIT), `${target}..${ref}`]),
     ]);
     return {
       commits: Number.parseInt(count.trim(), 10) || 0,

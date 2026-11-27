@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 
 import type { RepoStore } from '../../core/repo/RepoStore';
 import { gitErrorKind } from '../../core/services/errorKind';
-import type { MergeDefaults, MergeFlow, MergeOutcome, MergeUi } from '../../core/services/MergeFlow';
+import type { MergeDefaults, MergeFlow, MergeOutcome, MergeUi, MergeVariant } from '../../core/services/MergeFlow';
 import { type MergeSource, MissingBranchError } from '../../core/services/MergeService';
 import type { RestoreResult } from '../../core/services/ParkedChangesService';
 import { describeBranchError } from '../branchErrors';
@@ -70,9 +70,9 @@ export class MergeActions implements MergeApi {
   }
 
   /** Runs the whole flow for any branch (a local one, or one from the remote) and tells the user how it ended. */
-  async mergeSource(repoId: string, source: MergeSource, defaults: MergeDefaults = DEFAULT_MERGE_DEFAULTS): Promise<MergeOutcome | null> {
+  async mergeSource(repoId: string, source: MergeSource, defaults: MergeDefaults = DEFAULT_MERGE_DEFAULTS, variant?: MergeVariant): Promise<MergeOutcome | null> {
     try {
-      const outcome = await this.deps.flow.start({ repoId, source, defaults }, this.ui(source));
+      const outcome = await this.deps.flow.start({ repoId, source, defaults, ...(variant === undefined ? {} : { variant }) }, this.createUi(source));
       this.report(repoId, outcome);
       return outcome;
     } catch (error) {
@@ -102,14 +102,21 @@ export class MergeActions implements MergeApi {
         if (outcome.stage === 'pull') notify(text.cancelledAtPull(outcome.main));
         else if (outcome.stage === 'conflict') notify(text.cancelledConflict(outcome.source.label, outcome.main));
         if (outcome.stage !== 'dialog' && outcome.stage !== 'guard') this.reportEnding(outcome);
+        this.reportApprovalStays(outcome);
         return;
       case 'blocked':
         notify(this.describeBlocked(outcome));
         return;
       case 'failed':
         this.reportFailed(outcome);
+        this.reportApprovalStays(outcome);
         return;
     }
+  }
+
+  /** A branch from the remote is only merged when a review is approved: the note "approved" was written first, and it stays. */
+  private reportApprovalStays(outcome: { source: MergeSource }): void {
+    if (outcome.source.kind === 'remote') this.deps.notify(text.approvedStays(outcome.source.label));
   }
 
   private reportMerged(repoId: string, outcome: Extract<MergeOutcome, { status: 'merged' }>): void {
@@ -185,7 +192,8 @@ export class MergeActions implements MergeApi {
 
   // -- the questions ---------------------------------------------------------------------------
 
-  private ui(source: MergeSource): MergeUi {
+  /** The questions of a merge as dialogs: the choices, the unfinished changes, "commit first" and "pull main first?". */
+  createUi(source: MergeSource): MergeUi {
     const { app, confirm } = this.deps;
     const question = STRINGS.merge.pullFirst;
     return {

@@ -78,3 +78,13 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Command "Merge current branch into main" on main, on a detached HEAD and on a feature branch.
 - Wording of the several notices after one merge (merged, pushed, deleted, restored): is it too noisy?
 
+### M7
+
+- Reviews tab with a real remote and a second clone: Incoming, Outgoing and collapsed Approved groups, status badges, tab badge count; light and dark themes; width below 300 px. "Last fetched" text and the Fetch spinner.
+- "View changes" inline: each file opens the diff in the main area (left = where the branch started, right = the branch on the shared copy), including a renamed and a deleted file.
+- "Check out to test" with a dirty working tree (guard dialog); the file tree follows the switch.
+- "Request changes" without a checkout; the author sees the feedback after a fetch and the status becomes Updated after a push.
+- Approve dialog wording ("Approve ..." and "Approve and merge"); squash ticks "Delete branch" automatically; unticking keeps the branch under Approved. Cancelling the dialog or the conflict banner after approving: check the "stays approved" notice wording.
+- "Request review" from the row menu (also for a branch you are not on), the chip and the command palette; with staged files confirm they are not in the note.
+- Missing `user.email` message; no-remote state; real credentials when pushing a note over HTTPS or ssh.
+

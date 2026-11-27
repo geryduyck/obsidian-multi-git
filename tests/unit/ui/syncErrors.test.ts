@@ -51,6 +51,7 @@ describe('describeSyncError', () => {
       nonFastForward: false,
     });
     expect(describeSyncError(new SyncBlockedError('noCommits'), { remote: 'origin' }).message).toBe('Make your first commit before you push.');
+    expect(describeSyncError(new SyncBlockedError('missing'), { remote: 'origin' }).message).toBe('That branch was not found on this computer.');
   });
 
   it('handles an error that is not from git: a generic sentence and the text of the error as details', () => {

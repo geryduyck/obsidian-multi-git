@@ -2,9 +2,10 @@ import type { RemoteBranch, RepoInfo } from '../../src/core/repo/types';
 import type { ChangesApi } from '../../src/core/services/ChangesService';
 import type { ConflictFileInfo } from '../../src/core/services/ConflictService';
 import type { DiffRequest } from '../../src/core/services/DiffService';
+import type { ReviewDetails, ReviewList } from '../../src/core/services/ReviewService';
 import type { SyncActivity } from '../../src/core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../../src/ui/modals/ConfirmModal';
-import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, MergeApi, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
+import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, MergeApi, PendingSwitchApi, ReviewsApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
 
 /** The Changes-tab members of a `SidebarHost`, with everything recorded. Spread it into a host and use the recorders in assertions. */
 export interface FakeChangesHost {
@@ -20,6 +21,7 @@ export interface FakeChangesHost {
     | 'createBranch'
     | 'branchActions'
     | 'merge'
+    | 'reviews'
     | 'colours'
     | 'pendingSwitch'
     | 'sync'
@@ -30,6 +32,14 @@ export interface FakeChangesHost {
   branchCalls: string[];
   /** `merge:feature/x` for every merge into main that was asked for. */
   mergeCalls: string[];
+  /** `list:project`, `details:project:feature/x`, `request:project:feature/x`, `changes:...`, `approve:...` in call order. */
+  reviewCalls: string[];
+  /** What the review list says (`reviews.list`). Empty by default. */
+  reviewList: ReviewList;
+  /** What "View changes" reads, by branch name. A branch without an entry fails to load. */
+  reviewDetails: Record<string, ReviewDetails>;
+  /** Makes the next `reviews.list` call fail. */
+  reviewListFails: boolean;
   /** Colours by branch name (`colourOf`). Branches without an entry have the neutral colour. */
   colours: Record<string, string>;
   /** The switch that waits for a commit, as the panel sees it. Set it and call `pendingChanged()`. */
@@ -70,6 +80,10 @@ export function createFakeChangesHost(): FakeChangesHost {
     conflictFiles: [],
     branchCalls: [],
     mergeCalls: [],
+    reviewCalls: [],
+    reviewList: { status: 'ok', main: 'main', remote: 'origin', me: { name: 'Rob Reviewer', email: 'rob.reviewer@example.test' }, branches: [] },
+    reviewDetails: {},
+    reviewListFails: false,
     colours: {},
     pending: null,
     pendingChanged: () => {
@@ -150,6 +164,29 @@ export function createFakeChangesHost(): FakeChangesHost {
       return Promise.resolve();
     },
   };
+  const reviews: ReviewsApi = {
+    list: (id) => {
+      fake.reviewCalls.push(`list:${id}`);
+      return fake.reviewListFails ? Promise.reject(new Error('git failed')) : Promise.resolve(fake.reviewList);
+    },
+    details: (id, branch) => {
+      fake.reviewCalls.push(`details:${id}:${branch}`);
+      const found = fake.reviewDetails[branch];
+      return found ? Promise.resolve(found) : Promise.reject(new Error('not found'));
+    },
+    requestReview: (id, branch) => {
+      fake.reviewCalls.push(`request:${id}:${branch}`);
+      return Promise.resolve();
+    },
+    requestChanges: (id, branch) => {
+      fake.reviewCalls.push(`changes:${id}:${branch}`);
+      return Promise.resolve();
+    },
+    approve: (id, branch) => {
+      fake.reviewCalls.push(`approve:${id}:${branch}`);
+      return Promise.resolve();
+    },
+  };
   const colours: BranchColoursApi = {
     colourOf: (_id, branch) => (branch === null ? null : (fake.colours[branch] ?? null)),
     colourOfRemote: (_id, ref) => fake.colours[ref.slice(ref.indexOf('/') + 1)] ?? null,
@@ -221,6 +258,7 @@ export function createFakeChangesHost(): FakeChangesHost {
     conflicts,
     branchActions,
     merge,
+    reviews,
     colours,
     pendingSwitch,
     getRemoteName: () => 'origin',

@@ -17,6 +17,7 @@ const request = (patch: Partial<MergeChoiceRequest> = {}): MergeChoiceRequest =>
   remoteName: 'origin',
   remoteCopy: null,
   defaults: { push: true, deleteBranch: false, deleteRemoteBranch: false },
+  variant: 'merge',
   ...patch,
 });
 
@@ -156,6 +157,66 @@ describe('MergeModal (functional plan 9)', () => {
 
     button(stub, 'Merge').click();
     expect(await result).toMatchObject({ deleteBranch: true, deleteRemoteBranch: true });
+  });
+
+  describe('when a review is approved', () => {
+    const approving = (patch: Partial<MergeChoiceRequest> = {}): Partial<MergeChoiceRequest> => ({
+      variant: 'approve',
+      source: { ref: 'origin/feature-x', label: 'feature-x', kind: 'remote' },
+      defaults: { push: true, deleteBranch: false, deleteRemoteBranch: false, deleteBranchWhenSquashing: true },
+      ...patch,
+    });
+
+    it('has its own title, a sentence that says what approving does, and the button "Approve and merge"', () => {
+      const { stub } = open(approving());
+
+      expect(stub.titleEl.textContent).toBe('Approve feature-x');
+      expect(Array.from(stub.contentEl.querySelectorAll('.mgit-modal__message')).map((el) => el.textContent)).toEqual([
+        'Approving accepts this work and brings it into main. Your colleague sees it as approved.',
+        '2 commits and 3 changed files will be brought into main.',
+      ]);
+      expect(Array.from(stub.contentEl.querySelectorAll('button')).map((el) => el.textContent)).toEqual(['Cancel', 'Approve and merge']);
+      expect(button(stub, 'Approve and merge').title).toBe('Approve feature-x and merge it into main');
+    });
+
+    it('lets the delete choice follow the merge style: not ticked for a merge commit, ticked for a squash, until the user decides', async () => {
+      const { stub } = open(approving());
+      const [, deleteBranch] = boxes(stub);
+      expect(deleteBranch?.checked).toBe(false);
+
+      choose(radios(stub)[1] as HTMLInputElement);
+      expect(deleteBranch?.checked).toBe(true);
+      expect(stub.contentEl.textContent).toContain('A squashed branch never looks merged to git');
+
+      choose(radios(stub)[0] as HTMLInputElement);
+      expect(deleteBranch?.checked).toBe(false);
+
+      // The user ticks it themselves: the style no longer changes the choice.
+      (deleteBranch as HTMLInputElement).checked = true;
+      deleteBranch?.dispatchEvent(new Event('change', { bubbles: true }));
+      choose(radios(stub)[1] as HTMLInputElement);
+      choose(radios(stub)[0] as HTMLInputElement);
+      expect(deleteBranch?.checked).toBe(true);
+    });
+
+    it('resolves with the squash and the branch removed when the user only picks the squash', async () => {
+      const { stub, result } = open(approving());
+      choose(radios(stub)[1] as HTMLInputElement);
+      type(message(stub), 'Add the intro');
+
+      button(stub, 'Approve and merge').click();
+
+      expect(await result).toEqual({ style: 'squash', message: 'Add the intro', push: true, deleteBranch: true, deleteRemoteBranch: false });
+    });
+  });
+
+  it('a plain merge never changes the delete choice with the style', () => {
+    const { stub } = open();
+    const [, deleteBranch] = boxes(stub);
+
+    choose(radios(stub)[1] as HTMLInputElement);
+
+    expect(deleteBranch?.checked).toBe(false);
   });
 
   it('resolves with the defaults when the user just presses Merge', async () => {

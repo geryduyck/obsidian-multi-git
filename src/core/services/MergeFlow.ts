@@ -18,7 +18,15 @@ export interface MergeDefaults {
   deleteBranch: boolean;
   /** For a local branch that also exists on the remote: delete that copy too. */
   deleteRemoteBranch: boolean;
+  /**
+   * Where the delete choice starts when the user picks a squash (until they touch the checkbox themselves). A squash merge never
+   * makes the branch look merged, so an approved review starts with it ticked. Left out: the choice does not follow the style.
+   */
+  deleteBranchWhenSquashing?: boolean;
 }
+
+/** What the dialog is for: a merge the user started, or the approval of a review (the same steps, other words). */
+export type MergeVariant = 'merge' | 'approve';
 
 /** What the user chose in the dialog. */
 export interface MergeChoices {
@@ -46,6 +54,7 @@ export interface MergeChoiceRequest {
   /** For a local branch: its copy on the remote (`origin/feature/intro`), or null when it has none. */
   remoteCopy: string | null;
   defaults: MergeDefaults;
+  variant: MergeVariant;
 }
 
 /** Main is behind its upstream: should it be pulled first? */
@@ -75,6 +84,8 @@ export interface MergeRequest {
   repoId: string;
   source: MergeSource;
   defaults: MergeDefaults;
+  /** What the dialog is for. A merge when left out. */
+  variant?: MergeVariant;
 }
 
 /** What happened to the push of main. A rejected push keeps the merge on this computer. */
@@ -217,6 +228,7 @@ export class MergeFlow {
       push: remote && request.defaults.push,
       deleteBranch: request.defaults.deleteBranch,
       deleteRemoteBranch: remoteCopy !== null && request.defaults.deleteRemoteBranch,
+      ...(request.defaults.deleteBranchWhenSquashing === undefined ? {} : { deleteBranchWhenSquashing: request.defaults.deleteBranchWhenSquashing }),
     };
     const chosen = await ui.choose({
       repoId,
@@ -229,6 +241,7 @@ export class MergeFlow {
       remoteName,
       remoteCopy,
       defaults,
+      variant: request.variant ?? 'merge',
     });
     if (chosen === null) return { status: 'cancelled', stage: 'dialog', ...this.ending(main, source, null, null) };
     const choices: MergeChoices = {

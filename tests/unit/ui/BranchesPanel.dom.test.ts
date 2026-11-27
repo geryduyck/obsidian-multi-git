@@ -149,8 +149,7 @@ describe('BranchesPanel (functional plan 7.1)', () => {
       row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
 
       expect(menuTitles()).toEqual(['Switch', 'Merge into main', 'Request review', 'Rename', 'Change colour', 'Delete']);
-      // Merge into main works now; Request review arrives with the reviews and stays switched off.
-      expect(Menu.shown.at(-1)?.items.map((item) => item.disabled)).toEqual([false, false, true, false, false, false]);
+      expect(Menu.shown.at(-1)?.items.map((item) => item.disabled)).toEqual([false, false, false, false, false, false]);
       expect(menuItem('Delete')?.warning).toBe(true);
     });
 
@@ -179,15 +178,33 @@ describe('BranchesPanel (functional plan 7.1)', () => {
       expect(item?.dom.getAttribute('title')).toBe('main is the main branch: there is nothing to merge it into');
     });
 
-    it('still shows Request review switched off, with a tooltip, until the reviews are built', async () => {
-      await mount();
+    it('has "Request review" enabled for a branch, and asks for the review of exactly that branch (also one you are not on)', async () => {
+      const { host } = await mount();
 
       row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
-
       const item = menuItem('Request review');
-      expect(item?.disabled).toBe(true);
-      expect(item?.dom.getAttribute('title')).toBe('Not available yet');
-      expect(item?.callback).toBeNull();
+      expect(item?.disabled).toBe(false);
+      void item?.callback?.();
+      row('only-behind').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+      void menuItem('Request review')?.callback?.();
+
+      expect(host.reviewCalls).toEqual(['request:project:feature/old', 'request:project:only-behind']);
+    });
+
+    it('does not offer a review of main, nor without a remote, and says why', async () => {
+      await mount();
+      row('main').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+      const onMain = menuItem('Request review');
+      expect(onMain?.disabled).toBe(true);
+      expect(onMain?.dom.getAttribute('title')).toBe('main is the main branch: only other branches are shared for review');
+
+      panel?.destroy();
+      container.empty();
+      await mount(sampleSnapshot(), 'feature/intro', []);
+      row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+      const withoutRemote = menuItem('Request review');
+      expect(withoutRemote?.disabled).toBe(true);
+      expect(withoutRemote?.dom.getAttribute('title')).toBe('This repository has no remote, so there is nowhere to share the branch');
     });
 
     it('each enabled entry does its job', async () => {

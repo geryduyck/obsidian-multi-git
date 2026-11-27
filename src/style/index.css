@@ -20,12 +20,14 @@
 @import url("./sidebar/states.css");
 @import url("./sidebar/changes.css");
 @import url("./sidebar/branches.css");
+@import url("./sidebar/reviews.css");
 @import url("./sidebar/conflicts.css");
 
 /* Dialogs and main-area views */
 @import url("./modals/confirm.css");
 @import url("./modals/branch.css");
 @import url("./modals/merge.css");
+@import url("./modals/review.css");
 @import url("./modals/error-details.css");
 @import url("./views/diff.css");
 @import url("./views/resolver.css");

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TabId } from '../../../src/constants';
 import type { DiscoveryResult } from '../../../src/core/discovery/RepoDiscovery';
 import type { RepoInfo } from '../../../src/core/repo/types';
+import type { ReviewBranch } from '../../../src/core/services/ReviewService';
 import { Sidebar } from '../../../src/ui/sidebar/Sidebar';
 import type { SidebarHost } from '../../../src/ui/sidebar/SidebarHost';
 import { createFakeChangesHost, type FakeChangesHost } from '../../helpers/fakeHost';
@@ -332,10 +333,45 @@ describe('Sidebar', () => {
       expect(tabs()[0]?.querySelector('.mgit-badge')?.textContent).toBe('2');
       expect(tabs()[0]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(false);
       expect(tabs()[1]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(true);
-      // The History and Reviews tabs still show their placeholder text.
+      // The History tab still shows its placeholder text, the Reviews tab has its own content.
       const placeholders = Array.from(container.querySelectorAll('.mgit-panel__empty')).map((el) => el.textContent);
       expect(placeholders).toContain('The history of this repository will appear here.');
-      expect(placeholders).toContain('Work that colleagues share for review will appear here.');
+      expect(container.querySelector('.mgit-reviews')).not.toBeNull();
+    });
+
+    it('shows the number of incoming review branches that are not approved as the badge of the Reviews tab, also while another tab is in front', async () => {
+      const fake = createFakeStore([fakeRepo('a')]);
+      await fake.store.rescan();
+      const { fake: changesHost } = show(fake);
+      const branch = (name: string, patch: Partial<ReviewBranch> = {}): ReviewBranch => ({
+        name,
+        ref: `origin/${name}`,
+        sha: 'a'.repeat(40),
+        direction: 'incoming',
+        author: { name: 'Alice Author', email: 'alice.author@example.test' },
+        updatedAt: 1_700_000_000,
+        commits: 2,
+        files: 1,
+        status: 'open',
+        note: null,
+        feedback: null,
+        ...patch,
+      });
+      changesHost.reviewList = {
+        status: 'ok',
+        main: 'main',
+        remote: 'origin',
+        me: { name: 'Rob Reviewer', email: 'rob.reviewer@example.test' },
+        branches: [branch('one'), branch('two'), branch('done', { status: 'approved' }), branch('mine', { direction: 'outgoing' })],
+      };
+      await fake.store.refreshSelected();
+      await settle();
+
+      const badge = tabs()[3]?.querySelector('.mgit-badge');
+      expect(tabs()[0]?.getAttribute('aria-selected')).toBe('true');
+      expect(badge?.textContent).toBe('2');
+      expect(badge?.classList.contains('mgit-hidden')).toBe(false);
+      expect(tabs()[3]?.getAttribute('aria-controls')).toBeTruthy();
     });
 
     it('fills the Branches tab, and says "No commits yet, make your first commit" on Branches, History and Reviews in a repository without commits', async () => {

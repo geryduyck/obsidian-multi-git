@@ -64,15 +64,25 @@ export type PushResult =
   | CancelledResult;
 
 /** Why a pull or push cannot start. */
-export type SyncBlockedReason = 'detached' | 'noCommits';
+export type SyncBlockedReason = 'detached' | 'noCommits' | 'missing';
 
 /** Pull and push need a branch with a commit. Nothing was run. */
 export class SyncBlockedError extends Error {
   constructor(readonly reason: SyncBlockedReason) {
-    super(reason === 'detached' ? 'You are not on a branch.' : 'There is no commit to send yet.');
+    super(reason === 'detached' ? 'You are not on a branch.' : reason === 'missing' ? 'That branch was not found.' : 'There is no commit to send yet.');
     this.name = 'SyncBlockedError';
   }
 }
+
+/**
+ * What `pushOnto` did:
+ *
+ *   pushed     the commit is the new tip of the branch on the remote
+ *   moved      the branch on the remote is not where the caller built the commit on (someone pushed in the meantime): nothing was sent
+ *   gone       the branch does not exist on the remote (any more): nothing was sent, so it does not come back
+ *   cancelled  the user stopped it
+ */
+export type PushOntoResult = { status: 'pushed' } | { status: 'moved' } | { status: 'gone' } | CancelledResult;
 
 export interface SyncServiceOptions {
   store: RepoStore;
@@ -102,6 +112,8 @@ interface NetworkContext {
   remote: string;
   /** Runs a command that talks to the remote. Resolves false when the user cancelled it. Other failures throw a GitError. */
   git(args: readonly string[]): Promise<boolean>;
+  /** The same, but hands back what git printed. Null when the user cancelled it. */
+  capture(args: readonly string[]): Promise<string | null>;
   /** The command fetched: the remote was just looked at. */
   markFetched(): void;
 }
@@ -227,27 +239,56 @@ export class SyncService {
   }
 
   /**
-   * Sends the current branch to the remote. A branch that has no upstream yet (or whose upstream has another name,
-   * after a rename) gets the remote branch as its upstream. A rejection because the remote has newer work throws a
-   * GitError of kind `nonFastForward`: nothing is forced.
+   * Sends the current branch to the remote, or the local branch `options.branch` when one is named (a review that is requested
+   * for a branch the user is not on). A branch that has no upstream yet (or whose upstream has another name, after a rename) gets
+   * the remote branch as its upstream. A rejection because the remote has newer work throws a GitError of kind `nonFastForward`:
+   * nothing is forced.
    */
-  async push(repoId: string): Promise<PushResult> {
+  async push(repoId: string, options: { branch?: string } = {}): Promise<PushResult> {
     return this.network<PushResult>(repoId, 'push', async (ctx) => {
       await this.requireRemote(ctx);
-      const head = await this.readHead(ctx.runner);
-      if (head.branch === null) throw new SyncBlockedError('detached');
-      if (head.sha === '') throw new SyncBlockedError('noCommits');
+      const head = await this.readTarget(ctx.runner, options.branch);
+      if (head.branch === null) throw new SyncBlockedError(options.branch === undefined ? 'detached' : 'missing');
+      if (head.sha === '') throw new SyncBlockedError(options.branch === undefined ? 'noCommits' : 'missing');
 
       const { branch } = head;
       if (branch.startsWith('-')) throw new GitError('unknown', `The branch name "${branch}" cannot be used here.`, ['push']);
 
       const sameRemote = head.upstream?.startsWith(`${ctx.remote}/`) === true;
       const setUpstream = head.upstream === null || (sameRemote && head.upstream !== `${ctx.remote}/${branch}`);
-      const ahead = head.upstream === null ? null : await this.countAhead(ctx.runner);
+      const ahead = head.upstream === null ? null : await this.countAhead(ctx.runner, options.branch);
 
-      const args = ['push', ...(setUpstream ? ['-u'] : []), ctx.remote, branch];
+      const args = ['push', ...(setUpstream ? ['-u'] : []), ctx.remote, options.branch === undefined ? branch : `refs/heads/${branch}:refs/heads/${branch}`];
       if (!(await ctx.git(args))) return { status: 'cancelled' };
       return { status: 'pushed', branch, remote: ctx.remote, setUpstream, ahead };
+    });
+  }
+
+  /**
+   * Sends one commit to the remote as the new tip of a branch that is already there, without checking anything out (a review note).
+   * It only goes through when the branch on the remote still is `expectedTip`, the commit the caller built on: a branch that moved
+   * is reported (`moved`), and a branch that was deleted does not come back (`gone`). The push itself is never forced, so a branch
+   * that moves between the check and the push is rejected: that throws a GitError of kind `nonFastForward`.
+   */
+  async pushOnto(repoId: string, options: { branch: string; commit: string; expectedTip: string }): Promise<PushOntoResult> {
+    const { branch, commit, expectedTip } = options;
+    if (branch === '' || branch.startsWith('-') || !/^[0-9a-f]{40,64}$/.test(commit)) {
+      throw new GitError('unknown', `The branch "${branch}" cannot be used here.`, ['push']);
+    }
+    return this.network<PushOntoResult>(repoId, 'push', async (ctx) => {
+      await this.requireRemote(ctx);
+      const listing = await ctx.capture(['ls-remote', ctx.remote, `refs/heads/${branch}`]);
+      if (listing === null) return { status: 'cancelled' };
+      const tip = listing
+        .split('\n')
+        .map((line) => line.split('\t'))
+        .find((fields) => fields[1]?.trim() === `refs/heads/${branch}`)?.[0]
+        ?.trim();
+      if (tip === undefined || tip === '') return { status: 'gone' };
+      if (tip !== expectedTip) return { status: 'moved' };
+
+      if (!(await ctx.git(['push', ctx.remote, `${commit}:refs/heads/${branch}`]))) return { status: 'cancelled' };
+      return { status: 'pushed' };
     });
   }
 
@@ -264,20 +305,21 @@ export class SyncService {
       return await context.queue.run(labels[action], async () => {
         const record = this.begin(repoId, action);
         const { signal } = record.controller;
+        const capture = async (args: readonly string[]): Promise<string | null> => {
+          try {
+            return await context.runner.raw(args, { network: true, signal, onProgress: () => this.progress(repoId, record) });
+          } catch (error) {
+            // The kill is the user's own doing: it is not an error.
+            if (signal.aborted) return null;
+            throw error;
+          }
+        };
         const ctx: NetworkContext = {
           runner: context.runner,
           repo: context.info,
           remote: this.options.getRemoteName(),
-          git: async (args) => {
-            try {
-              await context.runner.raw(args, { network: true, signal, onProgress: () => this.progress(repoId, record) });
-              return true;
-            } catch (error) {
-              // The kill is the user's own doing: it is not an error.
-              if (signal.aborted) return false;
-              throw error;
-            }
-          },
+          git: async (args) => (await capture(args)) !== null,
+          capture,
           markFetched: () => {
             record.fetched = true;
           },
@@ -311,6 +353,18 @@ export class SyncService {
     if (!names.includes(ctx.remote)) throw new GitError('noRemote', `No such remote '${ctx.remote}'`, ['remote']);
   }
 
+  /** `readHead` for the branch that is checked out, or for the local branch `branch` when one is named (it can be any branch). */
+  private async readTarget(runner: GitCommandRunner, branch?: string): Promise<HeadInfo> {
+    if (branch === undefined) return this.readHead(runner);
+    if (branch === '' || branch.startsWith('-')) return { branch: null, sha: '', upstream: null };
+    const ref = `refs/heads/${branch}`;
+    const sha = await this.quiet(runner, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]);
+    if (sha === '') return { branch: null, sha: '', upstream: null };
+    // `@{upstream}` only works with the short name of a branch.
+    const upstream = await this.quiet(runner, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch}@{upstream}`]);
+    return { branch, sha, upstream: upstream === '' ? null : upstream };
+  }
+
   private async readHead(runner: GitCommandRunner): Promise<HeadInfo> {
     const [branch, sha] = await Promise.all([
       this.quiet(runner, ['symbolic-ref', '-q', '--short', 'HEAD']),
@@ -321,8 +375,9 @@ export class SyncService {
     return { branch: branch === '' ? null : branch, sha, upstream: upstream === '' ? null : upstream };
   }
 
-  private async countAhead(runner: GitCommandRunner): Promise<number | null> {
-    const output = await this.quiet(runner, ['rev-list', '--count', '@{upstream}..HEAD']);
+  private async countAhead(runner: GitCommandRunner, branch?: string): Promise<number | null> {
+    const range = branch === undefined ? '@{upstream}..HEAD' : `${branch}@{upstream}..refs/heads/${branch}`;
+    const output = await this.quiet(runner, ['rev-list', '--count', range]);
     return /^\d+$/.test(output) ? Number(output) : null;
   }
 

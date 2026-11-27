@@ -31,3 +31,20 @@ export function diffRequestFor(repoId: string, file: FileChange, area: ChangeAre
 
   return { repoId, path: file.path, left, right };
 }
+
+/**
+ * What a click on a file of a review compares (functional plan 11.2): the file where the branch left main, against the file on the
+ * branch on the shared copy. A new file has nothing on its left, a deleted file nothing on its right, and a renamed file is
+ * compared with the file under its old name.
+ */
+export function reviewDiffRequest(repoId: string, main: string, details: { branch: string; ref: string; base: string | null }, file: FileChange): DiffRequest {
+  let left: RevisionSpec;
+  if (file.kind === 'added' || file.kind === 'untracked' || details.base === null) {
+    left = { kind: 'empty', label: labels.newFile };
+  } else {
+    left = { kind: 'revision', rev: details.base, label: labels.branchStart(main) };
+    if ((file.kind === 'renamed' || file.kind === 'copied') && file.originalPath !== null) left = { ...left, path: file.originalPath };
+  }
+  const right: RevisionSpec = file.kind === 'deleted' ? { kind: 'empty', label: labels.deletedFile } : { kind: 'revision', rev: details.ref, label: details.branch };
+  return { repoId, path: file.path, left, right };
+}

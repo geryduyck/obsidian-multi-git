@@ -33,6 +33,7 @@ export const COMMAND_ID = {
   pull: 'pull',
   push: 'push',
   mergeIntoMain: 'merge-into-main',
+  requestReview: 'request-review',
 } as const;
 
 /** Fully qualified command ids, as users see them in hotkey settings and as the tests assert them. */
@@ -46,6 +47,7 @@ export const FULL_COMMAND_ID = {
   pull: `${PLUGIN_ID}:${COMMAND_ID.pull}`,
   push: `${PLUGIN_ID}:${COMMAND_ID.push}`,
   mergeIntoMain: `${PLUGIN_ID}:${COMMAND_ID.mergeIntoMain}`,
+  requestReview: `${PLUGIN_ID}:${COMMAND_ID.requestReview}`,
 } as const;
 
 /** The tabs of the sidebar, in display order. The ids are stored in the plugin data. */

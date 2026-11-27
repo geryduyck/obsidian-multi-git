@@ -171,21 +171,45 @@ describe('BranchChip (functional plan 5 and 15, technical plan 4.2)', () => {
       expect(popover().hidden).toBe(true);
     });
 
-    it('has "Merge into main" enabled for the branch you are on, and "Request review" switched off with a tooltip until it is built', async () => {
+    it('has "Merge into main" and "Request review" enabled for the branch you are on, and each runs for exactly that branch', async () => {
       const { host } = await mount();
       open();
 
       const [, merge, review] = actions();
       expect(merge?.getAttribute('aria-disabled')).toBeNull();
-      expect(review?.getAttribute('aria-disabled')).toBe('true');
-      expect(review?.getAttribute('title')).toBe('Not available yet');
-      review?.click();
-      expect(host.mergeCalls).toEqual([]);
-      expect(popover().hidden).toBe(false);
+      expect(review?.getAttribute('aria-disabled')).toBeNull();
 
-      merge?.click();
+      review?.click();
+      expect(host.reviewCalls).toEqual(['request:project:feature/intro']);
+      expect(host.mergeCalls).toEqual([]);
+      expect(popover().hidden).toBe(true);
+
+      open();
+      actions()[1]?.click();
       expect(host.mergeCalls).toEqual(['merge:feature/intro']);
       expect(popover().hidden).toBe(true);
+    });
+
+    it('switches "Request review" off on main, on a detached HEAD and without a remote, and says why', async () => {
+      const onMain = await mount({ status: statusOutput('main'), branches: sampleSnapshot('main') });
+      open();
+      expect(actions()[2]?.getAttribute('aria-disabled')).toBe('true');
+      expect(actions()[2]?.getAttribute('title')).toBe('main is the main branch: only other branches are shared for review');
+      actions()[2]?.click();
+      expect(onMain.host.reviewCalls).toEqual([]);
+      chip?.destroy();
+
+      await mount({ status: '# branch.oid abc1234def5678abc1234def5678abc1234def56\n# branch.head (detached)\n' });
+      open();
+      expect(actions()[2]?.getAttribute('title')).toBe('You are not on a branch. Switch to the branch you want to share first.');
+      chip?.destroy();
+
+      const noRemote = await mount();
+      const state = noRemote.fake.store.getState('project');
+      if (state) state.remotes = [];
+      open();
+      expect(actions()[2]?.getAttribute('aria-disabled')).toBe('true');
+      expect(actions()[2]?.getAttribute('title')).toBe('This repository has no remote, so there is nowhere to share the branch');
     });
 
     it('switches "Merge into main" off on main, and on a detached HEAD, and says why', async () => {

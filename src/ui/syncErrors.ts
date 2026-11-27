@@ -31,7 +31,8 @@ export function tidyGitOutput(raw: string): string {
 /** The sentence for a failure, by what went wrong (functional plan 8, technical plan 3.2). */
 export function describeSyncError(error: unknown, options: { remote: string }): SyncErrorDescription {
   if (error instanceof SyncBlockedError) {
-    return { message: error.reason === 'detached' ? text.detached : text.noCommits, details: null, nonFastForward: false };
+    const message = error.reason === 'detached' ? text.detached : error.reason === 'missing' ? text.missingBranch : text.noCommits;
+    return { message, details: null, nonFastForward: false };
   }
 
   const details = gitErrorDetails(error);

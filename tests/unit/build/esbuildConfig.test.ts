@@ -147,6 +147,7 @@ describe('esbuild.config.mjs', () => {
         'multi-git:pull',
         'multi-git:push',
         'multi-git:merge-into-main',
+        'multi-git:request-review',
       ]);
       expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff', 'multi-git-resolver']);
     });
