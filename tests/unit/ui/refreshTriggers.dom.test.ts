@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GitCommandRunner } from '../../../src/core/git/GitRunner';
 import type { Scheduler } from '../../../src/shared/scheduler';
 import { registerRefreshTriggers } from '../../../src/ui/integration/refreshTriggers';
-import { createFakeStore, fakeRepo, type FakeStore } from '../../helpers/fakeStore';
+import { createFakeStore, fakeRepo, type FakeStore, mainOnlySnapshot } from '../../helpers/fakeStore';
 import { createStubApp, installObsidianDomHelpers, Plugin as StubPlugin, TFile } from '../../stubs/obsidian';
 
 class Plain extends StubPlugin {}
@@ -14,6 +14,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
   let tasks: { callback: () => void; cancelled: boolean }[];
   let statusReads: number;
   let headReads: number;
+  let branchReads: number;
   let fake: FakeStore;
   let app: ReturnType<typeof createStubApp>;
   let plugin: StubPlugin;
@@ -33,6 +34,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
     tasks = [];
     statusReads = 0;
     headReads = 0;
+    branchReads = 0;
     const counting = (id: string): GitCommandRunner => ({
       raw: () => Promise.resolve(''),
       read: (args) => {
@@ -48,10 +50,18 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
         return Promise.resolve(id);
       },
     });
-    fake = createFakeStore([fakeRepo('clients/acme'), fakeRepo('clients/beta')], { scheduler, createRunner: (info) => counting(info.id) });
+    fake = createFakeStore([fakeRepo('clients/acme'), fakeRepo('clients/beta')], {
+      scheduler,
+      createRunner: (info) => counting(info.id),
+      loadBranches: () => {
+        branchReads += 1;
+        return Promise.resolve(mainOnlySnapshot());
+      },
+    });
     await fake.store.rescan();
     await fake.store.refreshSelected();
     statusReads = 0;
+    branchReads = 0;
 
     app = createStubApp();
     plugin = new Plain(app, { id: 'multi-git', name: 'Multi Git', version: '0', minAppVersion: '0', description: '' });
@@ -117,6 +127,13 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
 
     expect(headReads).toBeGreaterThan(0);
     expect(statusReads).toBe(0);
+  });
+
+  it('reads the branches again on focus when HEAD did not move: a branch made in a terminal does not move it', async () => {
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(branchReads).toBe(1);
   });
 
   it('stops listening when the plugin unloads', () => {

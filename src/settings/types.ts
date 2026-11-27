@@ -10,7 +10,7 @@ export const MAX_SCAN_DEPTH = 10;
 export const MIN_HISTORY_PAGE_SIZE = 20;
 export const MAX_HISTORY_PAGE_SIZE = 1000;
 
-/** About ten colours that stay readable on light and dark themes. Used for new branches from the branch milestone on. */
+/** About ten colours that stay readable on light and dark themes. New branches take them in turn. */
 export const DEFAULT_PALETTE: readonly string[] = [
   '#3b82f6',
   '#10b981',
@@ -98,6 +98,11 @@ function readInteger(value: unknown, fallback: number, min: number, max: number)
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+/** A colour as it is stored: `#rgb`, `#rrggbb` or `#rrggbbaa`. Nothing else, so a stored value can never carry CSS. */
+export function isValidColour(value: unknown): value is string {
+  return typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value);
+}
+
 function readStringList(value: unknown): string[] | null {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null;
 }
@@ -120,7 +125,7 @@ export function sanitiseSettings(raw: unknown): PluginSettings {
   const defaults = createDefaultSettings();
   const source = isRecord(raw) ? raw : {};
 
-  const palette = (readStringList(source.palette) ?? []).filter((colour) => colour.trim() !== '');
+  const palette = [...new Set((readStringList(source.palette) ?? []).map((colour) => colour.trim().toLowerCase()).filter(isValidColour))];
   const remoteName = readString(source.remoteName, defaults.remoteName).trim();
 
   return {
@@ -145,7 +150,7 @@ function sanitiseRepos(raw: unknown): Record<string, RepoData> {
     const branchColours: Record<string, string> = {};
     if (isRecord(value.branchColours)) {
       for (const [branch, colour] of Object.entries(value.branchColours)) {
-        if (typeof colour === 'string' && colour !== '') branchColours[branch] = colour;
+        if (isValidColour(colour)) branchColours[branch] = colour;
       }
     }
     const data: RepoData = { branchColours };
@@ -181,4 +186,30 @@ export function migrate(raw: unknown): PluginData {
     lastActiveTab,
     repos: sanitiseRepos(source.repos),
   };
+}
+
+/** Turns the lines of the "default branch" setting (`clients/acme: develop`, one per repository) into overrides by repository id. */
+export function parseDefaultBranchLines(text: string): Record<string, string> {
+  const overrides: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    // Branch names cannot contain a colon, so the last one separates the folder from the branch.
+    const colon = line.lastIndexOf(':');
+    if (colon < 0) continue;
+    const folder = line.slice(0, colon).trim();
+    const branch = line.slice(colon + 1).trim();
+    if (branch === '' || /\s/.test(branch)) continue;
+    const id = folder === '.' || folder === '' ? '' : normaliseVaultPath(folder);
+    if (id === null) continue;
+    overrides[id] = branch;
+  }
+  return overrides;
+}
+
+/** The reverse of `parseDefaultBranchLines`: one line per repository that has an override. The vault root is written as `.`. */
+export function formatDefaultBranchLines(repos: Readonly<Record<string, RepoData>>): string {
+  return Object.entries(repos)
+    .filter(([, data]) => data.defaultBranchOverride !== undefined)
+    .map(([id, data]) => `${id === '' ? '.' : id}: ${data.defaultBranchOverride ?? ''}`)
+    .sort()
+    .join('\n');
 }

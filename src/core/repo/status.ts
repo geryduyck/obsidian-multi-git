@@ -35,11 +35,9 @@ export function headKey(branch: Pick<BranchInfo, 'oid' | 'head'>): string {
 }
 
 /**
- * True when the current branch is the shared main branch. The branch milestone fills in the real
- * default branch; until then `main` and `master` count.
+ * True when `branch` is the shared main branch of the repository: the default branch that the branch
+ * service detected (functional plan 1.1, "main, whatever its real name"). False while it is not known yet.
  */
 export function isOnDefaultBranch(state: Pick<RepoState, 'defaultBranch'>, branch: string | null): boolean {
-  if (branch === null) return false;
-  if (state.defaultBranch !== null) return branch === state.defaultBranch;
-  return branch === 'main' || branch === 'master';
+  return branch !== null && state.defaultBranch !== null && branch === state.defaultBranch;
 }

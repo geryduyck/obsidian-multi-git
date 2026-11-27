@@ -33,3 +33,17 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Settings toggles (confirm before discarding, ask before stage all and commit) work. Confirm dialog: focus starts on Cancel for destructive actions, Escape and Enter behave.
 - "Open file" on non-note files (PDF, image).
 
+### M3
+
+- Open notes follow a branch switch: after switching, parking or restoring, notes that exist on both branches change in place; notes that exist only on the other branch disappear; an open note with unsaved typing is saved before the switch.
+- Branch chip popover in light and dark themes (opaque, search, arrows, Escape, colour dot). Disabled "Merge into main" and "Request review" show tooltips (the tooltip relies on `MenuItem.dom`, not in the public typings).
+- Row menu on the ellipsis button and on right click; colour swatches and name-validation messages in the dialogs.
+- "Commit first" flow: changes pre-staged, commit box focused, banner "After you commit, Multi Git switches to ...", then the switch continues. "Cancel the switch" works.
+- Status bar item follows the active note's repository, shows the coloured branch, click opens the sidebar.
+- File explorer folder menu: "Multi Git: new branch here" selects that folder's repo first; "Multi Git: show in Multi Git".
+- Command palette: Commit, New branch, Switch branch (search modal).
+- Settings: palette textarea, "main branch per repository" lines.
+- A parked-changes restore that conflicts shows the notice, the Conflicts group in the Changes tab and the parked icon on the branch.
+- With a real remote: "Check out" a remote branch, delete the remote branch, rename a branch that has an upstream.
+- A branch created or switched in a terminal shows up when the window regains focus.
+

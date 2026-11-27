@@ -503,6 +503,45 @@ describe('ChangesPanel (functional plan 6.1)', () => {
       expect(container.querySelector<HTMLElement>('.mgit-commit__warning')?.hidden).toBe(true);
     });
 
+    it('"Create a branch instead" opens the dialog for a new branch', async () => {
+      const { host } = await mount(MIXED.replace('feature/intro', 'main'));
+      const button = container.querySelector<HTMLButtonElement>('.mgit-commit__branch-button');
+
+      button?.click();
+
+      expect(button?.getAttribute('aria-disabled')).toBeNull();
+      expect(host.branchCalls).toEqual(['create-from-commit-box']);
+    });
+
+    it('shows the colour of the branch on the commit button, and follows a change of colour', async () => {
+      const { host, fake } = await mount(MIXED);
+      const dot = (): string => container.querySelector<HTMLElement>('.mgit-commit__button .mgit-dot')?.style.getPropertyValue('--mgit-branch-colour') ?? '';
+      expect(dot()).toBe('');
+
+      host.colours['feature/intro'] = '#3b82f6';
+      fake.store.notifyBranchesChanged('project');
+
+      expect(dot()).toBe('#3b82f6');
+    });
+
+    it('shows the switch that waits for this commit, and lets the user give it up', async () => {
+      const { host } = await mount(MIXED);
+      const banner = container.querySelector<HTMLElement>('.mgit-pending') as HTMLElement;
+      expect(banner.hidden).toBe(true);
+
+      host.pending = { target: 'feature/other' };
+      host.pendingChanged();
+
+      expect(banner.hidden).toBe(false);
+      expect(banner.textContent).toContain('After you commit, Multi Git switches to feature/other.');
+      banner.querySelector<HTMLButtonElement>('button')?.click();
+      expect(host.cancelled).toEqual(['project']);
+
+      host.pending = null;
+      host.pendingChanged();
+      expect(banner.hidden).toBe(true);
+    });
+
     it('does not warn in a repository without commits: the first commit has to go on main', async () => {
       await mount('# branch.oid (initial)\n# branch.head main\n? first.md\n');
 

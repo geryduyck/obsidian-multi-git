@@ -8,7 +8,16 @@ import { OperationQueue } from '../git/OperationQueue';
 import { parseStatusSummary, STATUS_SUMMARY_ARGS } from '../git/statusSummary';
 import { StatusService } from '../services/StatusService';
 import { headKey, summaryFromStatus } from './status';
-import { emptyRepoState, type RepoInfo, type RepoState, type RepoStatus, type RepoSummary, type StorePhase } from './types';
+import {
+  type BranchSnapshot,
+  emptyRepoState,
+  type ParkedRestoreState,
+  type RepoInfo,
+  type RepoState,
+  type RepoStatus,
+  type RepoSummary,
+  type StorePhase,
+} from './types';
 
 /** Events of the store (technical plan 3.8). Ids are repository ids. */
 export interface RepoStoreEvents {
@@ -47,6 +56,11 @@ export interface RepoStoreOptions {
   scheduler?: Scheduler;
   /** How long `scheduleStatusRefresh` waits for further changes. */
   statusDebounceMs?: number;
+  /**
+   * Reads the branches of a repository (the branch service). Without it the store knows no branches.
+   * `recomputeDefault` asks for the default branch to be detected again (after a fetch, or a changed setting).
+   */
+  loadBranches?: (repoId: string, options: { recomputeDefault: boolean }) => Promise<BranchSnapshot>;
 }
 
 /** A short cache: opening the dropdown twice in a row does not run git twice. */
@@ -74,6 +88,8 @@ export class RepoStore {
   private readonly statusDebouncers = new Map<string, Debouncer>();
   /** Per repository: the number of the newest status read, and of the newest one that was applied. */
   private readonly statusReads = new Map<string, { started: number; applied: number }>();
+  /** The same for the branch reads. */
+  private readonly branchReads = new Map<string, { started: number; applied: number }>();
   private readonly now: () => number;
   private readonly summaryTtlMs: number;
   private readonly scheduler: Scheduler;
@@ -267,6 +283,7 @@ export class RepoStore {
       this.summaryTimes.delete(id);
       this.summaryLoads.delete(id);
       this.statusReads.delete(id);
+      this.branchReads.delete(id);
       this.statusDebouncers.get(id)?.cancelPending();
       this.statusDebouncers.delete(id);
       this.dropContext(id);
@@ -354,11 +371,63 @@ export class RepoStore {
     await Promise.all(Array.from({ length: Math.min(SUMMARY_CONCURRENCY, queue.length) }, worker));
   }
 
-  /** Refreshes what is known about the selected repository: the full status and the list of remotes. */
+  /** Refreshes what is known about the selected repository: the full status, the branches and the list of remotes. */
   async refreshSelected(): Promise<void> {
     const id = this.selectedRepoId;
     if (id === null) return;
-    await Promise.all([this.refreshStatus(id), this.loadRemotes(id)]);
+    await Promise.all([this.refreshStatus(id), this.refreshBranches(id), this.loadRemotes(id)]);
+  }
+
+  // -- branches --------------------------------------------------------------------------------
+
+  /**
+   * Reads the branches, the default branch and the parked changes of a repository and tells the listeners when
+   * they changed. Never throws: when reading fails the last good data stays. Reads that overlap are fine, the
+   * newest one wins.
+   */
+  async refreshBranches(id: string, options: { recomputeDefault?: boolean } = {}): Promise<void> {
+    const state = this.states.get(id);
+    const { loadBranches } = this.options;
+    if (!state || !loadBranches || !this.context(id)) return;
+
+    const counters = this.branchReads.get(id) ?? { started: 0, applied: 0 };
+    this.branchReads.set(id, counters);
+    counters.started += 1;
+    const ticket = counters.started;
+
+    try {
+      const snapshot = await loadBranches(id, { recomputeDefault: options.recomputeDefault ?? false });
+      if (ticket < counters.applied) return;
+      counters.applied = ticket;
+      this.applyBranches(id, snapshot);
+    } catch {
+      // The branch screens keep what they had; the status shows the real problem when the repository is broken.
+      if (ticket > counters.applied) counters.applied = ticket;
+    }
+  }
+
+  /** Tells the listeners that something about the branches changed that the store did not read (a colour, for example). */
+  notifyBranchesChanged(id: string): void {
+    if (this.states.has(id)) this.emitter.emit('branchesChanged', id);
+  }
+
+  /** Records that restoring parked changes ended in a conflict (or, with null, that it is over). */
+  setParkedRestore(id: string, restore: ParkedRestoreState | null): void {
+    const state = this.states.get(id);
+    if (!state || JSON.stringify(state.parkedRestore) === JSON.stringify(restore)) return;
+    state.parkedRestore = restore;
+    this.emitter.emit('mergeStateChanged', id);
+  }
+
+  private applyBranches(id: string, snapshot: BranchSnapshot): void {
+    const state = this.states.get(id);
+    if (!state) return;
+    const changed =
+      JSON.stringify([state.branches, state.defaultBranch, state.parked]) !== JSON.stringify([snapshot.listing, snapshot.defaultBranch, snapshot.parked]);
+    state.branches = snapshot.listing;
+    state.defaultBranch = snapshot.defaultBranch;
+    state.parked = snapshot.parked;
+    if (changed) this.emitter.emit('branchesChanged', id);
   }
 
   // -- full status -----------------------------------------------------------------------------
@@ -429,6 +498,16 @@ export class RepoStore {
     return true;
   }
 
+  /**
+   * What to do when the user comes back (the window got the focus, the sidebar became visible): a commit or switch
+   * made elsewhere shows up through HEAD; a branch made, deleted or fetched elsewhere does not, so the branches are
+   * read again when HEAD did not move.
+   */
+  async refreshAfterAbsence(id: string | null = this.selectedRepoId): Promise<void> {
+    if (id === null) return;
+    if (!(await this.refreshIfHeadChanged(id))) await this.refreshBranches(id);
+  }
+
   private applyStatus(id: string, status: RepoStatus): RepoStatus {
     const state = this.states.get(id);
     if (!state) return status;
@@ -436,6 +515,8 @@ export class RepoStore {
     const changed =
       JSON.stringify(state.status) !== JSON.stringify(status) || JSON.stringify(state.summary) !== JSON.stringify(summary) || state.summaryError !== null;
     const mergeChanged = state.mergeInProgress !== status.mergeInProgress;
+    // A commit or a switch (also one made in a terminal) changes what the branch screens show.
+    const headMoved = state.status !== null && headKey(state.status.branch) !== headKey(status.branch);
 
     state.status = status;
     state.summary = summary;
@@ -444,6 +525,7 @@ export class RepoStore {
     this.summaryTimes.set(id, this.now());
     if (changed) this.emitter.emit('statusChanged', id);
     if (mergeChanged) this.emitter.emit('mergeStateChanged', id);
+    if (headMoved) void this.refreshBranches(id);
     return status;
   }
 

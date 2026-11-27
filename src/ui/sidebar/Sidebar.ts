@@ -4,6 +4,7 @@ import { TAB_IDS, type TabId } from '../../constants';
 import { PopoverGroup } from '../../shared/PopoverGroup';
 import { STRINGS } from '../strings';
 import { BranchChip } from './BranchChip';
+import { BranchesPanel } from './BranchesPanel';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
 import { RepoSelector } from './RepoSelector';
 import type { SidebarHost } from './SidebarHost';
@@ -26,6 +27,8 @@ export class Sidebar {
   private readonly unsubscribe: (() => void)[] = [];
   private parts: Part[] = [];
   private panels = new Map<TabId, HTMLElement>();
+  private tabs: TabBar | null = null;
+  private changesPanel: ChangesPanel | null = null;
   /** How the Changes tab lists its files. Kept here so a rebuild of the sidebar does not reset it. */
   private changesLayout: ChangesLayout = 'flat';
   private visibility: IntersectionObserver | null = null;
@@ -61,10 +64,18 @@ export class Sidebar {
     return this.panels.get(tab);
   }
 
+  /** Shows the Changes tab and puts the cursor in the commit message field (the "Commit" command and "Commit first"). */
+  focusCommitBox(): void {
+    this.tabs?.select('changes', false);
+    this.changesPanel?.focusCommitBox();
+  }
+
   private clear(): void {
     for (const part of this.parts.splice(0).reverse()) part.destroy();
     this.popovers.closeOpen(false);
     this.panels = new Map();
+    this.tabs = null;
+    this.changesPanel = null;
     this.root.empty();
   }
 
@@ -76,8 +87,8 @@ export class Sidebar {
     }
 
     const header = this.root.createDiv({ cls: 'mgit-header' });
-    const selector = new RepoSelector(header, this.host.store, this.popovers);
-    const branch = new BranchChip(header, this.host.store);
+    const selector = new RepoSelector(header, this.host.store, this.popovers, (repoId, branch) => this.host.colours.colourOf(repoId, branch));
+    const branch = new BranchChip(header, this.host, this.popovers);
     const sync = new SyncButtons(header, {
       onRefresh: () => {
         void this.host.store.refreshSelected();
@@ -97,9 +108,9 @@ export class Sidebar {
         cls: 'mgit-panel',
         attr: { role: 'tabpanel', id: tabs.ids[id].panel, 'aria-labelledby': tabs.ids[id].tab, tabindex: '0' },
       });
-      if (id !== 'changes') panel.createDiv({ cls: 'mgit-panel__empty', text: STRINGS.panels[id] });
       this.panels.set(id, panel);
     }
+    this.tabs = tabs;
     this.showPanel(tabs.activeTab);
 
     const changesPanel = this.panels.get('changes');
@@ -115,10 +126,42 @@ export class Sidebar {
         })
       : null;
     changesPanel?.addClass('mgit-panel--fill');
+    this.changesPanel = changes;
+
+    const branchesElement = this.panels.get('branches');
+    const branches = branchesElement ? new BranchesPanel(branchesElement, this.host) : null;
+    branchesElement?.addClass('mgit-panel--fill');
 
     this.parts.push(selector, branch, sync, tabs);
     if (changes) this.parts.push(changes);
+    if (branches) this.parts.push(branches);
+    this.parts.push(this.fillPlaceholders());
     void this.host.store.refreshSelected();
+  }
+
+  /**
+   * The History and Reviews tabs have no content yet. They say what they will hold, or, in a repository
+   * without commits, that the first commit comes first (functional plan 4.3).
+   */
+  private fillPlaceholders(): Part {
+    const { store } = this.host;
+    const targets = (['history', 'reviews'] as const).flatMap((id) => {
+      const panel = this.panels.get(id);
+      return panel ? [{ id, el: panel.createDiv({ cls: 'mgit-panel__empty' }) }] : [];
+    });
+    const update = (): void => {
+      const id = store.selectedRepoId;
+      const state = id === null ? undefined : store.getState(id);
+      const noCommits = state?.summary?.noCommits === true;
+      for (const target of targets) target.el.setText(noCommits ? STRINGS.panels.noCommits : STRINGS.panels[target.id]);
+    };
+    const stops = [store.on('statusChanged', update), store.on('selectionChanged', update)];
+    update();
+    return {
+      destroy: () => {
+        for (const stop of stops) stop();
+      },
+    };
   }
 
   /**
@@ -130,7 +173,7 @@ export class Sidebar {
     let wasVisible = false;
     this.visibility = new IntersectionObserver((entries) => {
       const visible = entries.some((entry) => entry.isIntersecting);
-      if (visible && !wasVisible) void this.host.store.refreshIfHeadChanged();
+      if (visible && !wasVisible) void this.host.store.refreshAfterAbsence();
       wasVisible = visible;
     });
     this.visibility.observe(this.root);

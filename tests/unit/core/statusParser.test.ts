@@ -189,9 +189,9 @@ describe('the status command and the helpers built on it', () => {
     expect(headKey(status(z(`# branch.oid ${OID}`, '# branch.head (detached)')).branch)).toBe(`${OID}|(detached)`);
   });
 
-  it('treats main and master as the default branch until the real one is known', () => {
-    expect(isOnDefaultBranch({ defaultBranch: null }, 'main')).toBe(true);
-    expect(isOnDefaultBranch({ defaultBranch: null }, 'master')).toBe(true);
+  it('uses the detected default branch, and none while it is not known yet', () => {
+    expect(isOnDefaultBranch({ defaultBranch: null }, 'main')).toBe(false);
+    expect(isOnDefaultBranch({ defaultBranch: null }, 'master')).toBe(false);
     expect(isOnDefaultBranch({ defaultBranch: null }, 'feature/x')).toBe(false);
     expect(isOnDefaultBranch({ defaultBranch: 'trunk' }, 'trunk')).toBe(true);
     expect(isOnDefaultBranch({ defaultBranch: 'trunk' }, 'main')).toBe(false);

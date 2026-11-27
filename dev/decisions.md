@@ -105,3 +105,10 @@ Entry format:
 - Why: avoids a clash of letters, protects data, and keeps the first commit possible.
 - Impact for the user: small, visible only in those edge cases.
 
+## #13 (M3) Branch handling choices beyond the plans
+- Plan said: stash list `%gd%x00%s`; create with `git switch -c`; main fixed colour (FP 7.5) but "any branch colour can be overridden"; delete confirm for unmerged work.
+- Problem: a rename must carry the parked stash and `%s` is not the reflog message; case-only renames fail on case-insensitive file systems; FP 7.5 is contradictory about main's colour.
+- Chosen: stash list `%gd%x00%H%x00%gs`; stash is re-stored with the new message on rename; `switch --track -c`, `--no-track` on create, `--no-guess` on switch, names starting with `-` refused; case-only rename uses `-M` after the name check; main cannot be renamed or recoloured; a branch with zero commits outside main is deleted without asking (nothing lost); an override naming a missing default branch is ignored; palette accepts hex colours only; remote-only branches get a hashed palette colour that is not stored; detached-HEAD parked changes are never auto-restored.
+- Why: keeps parked changes and colours with their branch, works on macOS and Windows file systems, and protects the default branch.
+- Impact for the user: main stays neutral grey/fixed; everything else behaves as in the plans.
+

@@ -20,12 +20,18 @@ export const ICON_SIDEBAR = 'git-branch';
 export const COMMAND_ID = {
   open: 'open',
   rescan: 'rescan',
+  commit: 'commit',
+  newBranch: 'new-branch',
+  switchBranch: 'switch-branch',
 } as const;
 
 /** Fully qualified command ids, as users see them in hotkey settings and as the tests assert them. */
 export const FULL_COMMAND_ID = {
   open: `${PLUGIN_ID}:${COMMAND_ID.open}`,
   rescan: `${PLUGIN_ID}:${COMMAND_ID.rescan}`,
+  commit: `${PLUGIN_ID}:${COMMAND_ID.commit}`,
+  newBranch: `${PLUGIN_ID}:${COMMAND_ID.newBranch}`,
+  switchBranch: `${PLUGIN_ID}:${COMMAND_ID.switchBranch}`,
 } as const;
 
 /** The tabs of the sidebar, in display order. The ids are stored in the plugin data. */

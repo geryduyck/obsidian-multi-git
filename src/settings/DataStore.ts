@@ -1,7 +1,7 @@
 import type { TabId } from '../constants';
 import { type EventArgs, TypedEmitter, type Unsubscribe } from '../shared/emitter';
 import { Debouncer, type Scheduler, windowScheduler } from '../shared/scheduler';
-import { migrate, type PluginData, type PluginSettings, sanitiseSettings } from './types';
+import { migrate, type PluginData, type PluginSettings, type RepoData, sanitiseSettings } from './types';
 
 /** How long saves wait for further changes (technical plan 5). */
 export const SAVE_DELAY_MS = 300;
@@ -17,6 +17,8 @@ export type SettingKey = keyof PluginSettings;
 export interface DataStoreEvents {
   /** One or more settings changed value. Carries the names of the settings that did. */
   settingsChanged: readonly SettingKey[];
+  /** The default branch of these repositories (ids) was set, changed or removed. */
+  defaultBranchOverridesChanged: readonly string[];
 }
 
 /**
@@ -77,6 +79,42 @@ export class DataStore {
     this.emitter.emit('settingsChanged', changed);
   }
 
+  /** The colours stored for the branches of one repository. */
+  branchColours(repoId: string): Readonly<Record<string, string>> {
+    return this.current.repos[repoId]?.branchColours ?? {};
+  }
+
+  /** Replaces the colours of the branches of one repository. */
+  setBranchColours(repoId: string, colours: Record<string, string>): void {
+    const existing = this.current.repos[repoId];
+    if (JSON.stringify(existing?.branchColours ?? {}) === JSON.stringify(colours)) return;
+    this.putRepo(repoId, { ...existing, branchColours: colours });
+  }
+
+  /** The default branch the user chose for a repository, or undefined. */
+  defaultBranchOverride(repoId: string): string | undefined {
+    return this.current.repos[repoId]?.defaultBranchOverride;
+  }
+
+  /** Replaces the default branch choices of all repositories: repositories that are not in `overrides` lose theirs. */
+  setDefaultBranchOverrides(overrides: Readonly<Record<string, string>>): void {
+    const changed: string[] = [];
+    const repos: Record<string, RepoData> = { ...this.current.repos };
+    for (const id of new Set([...Object.keys(repos), ...Object.keys(overrides)])) {
+      const wanted = overrides[id];
+      const existing = repos[id];
+      if (existing?.defaultBranchOverride === wanted) continue;
+      changed.push(id);
+      const next: RepoData = { branchColours: existing?.branchColours ?? {} };
+      if (wanted !== undefined) next.defaultBranchOverride = wanted;
+      repos[id] = next;
+    }
+    if (changed.length === 0) return;
+    this.current = { ...this.current, repos };
+    this.queueSave();
+    this.emitter.emit('defaultBranchOverridesChanged', changed);
+  }
+
   setLastSelectedRepoId(id: string | null): void {
     if (this.current.lastSelectedRepoId === id) return;
     this.current = { ...this.current, lastSelectedRepoId: id };
@@ -86,6 +124,11 @@ export class DataStore {
   setLastActiveTab(tab: TabId): void {
     if (this.current.lastActiveTab === tab) return;
     this.current = { ...this.current, lastActiveTab: tab };
+    this.queueSave();
+  }
+
+  private putRepo(repoId: string, data: RepoData): void {
+    this.current = { ...this.current, repos: { ...this.current.repos, [repoId]: data } };
     this.queueSave();
   }
 

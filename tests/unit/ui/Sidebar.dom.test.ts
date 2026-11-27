@@ -166,9 +166,9 @@ describe('Sidebar', () => {
       await settle();
 
       expect(container.querySelector('.mgit-selector .mgit-chip__label')?.textContent).toBe('acme');
-      const branchChip = container.querySelector('.mgit-chip--static');
+      const branchChip = container.querySelector('[aria-label="Current branch"]');
       expect(branchChip?.querySelector('.mgit-chip__label')?.textContent).toBe('feature/intro');
-      expect(branchChip?.getAttribute('aria-label')).toBe('Current branch');
+      expect(branchChip?.getAttribute('aria-haspopup')).toBe('dialog');
     });
 
     it('follows the selection: the branch chip shows the branch of the newly selected repository', async () => {
@@ -180,7 +180,7 @@ describe('Sidebar', () => {
       fake.store.select('clients/beta');
       await settle();
 
-      expect(container.querySelector('.mgit-chip--static .mgit-chip__label')?.textContent).toBe('main');
+      expect(container.querySelector('[aria-label="Current branch"] .mgit-chip__label')?.textContent).toBe('main');
     });
 
     it('has Fetch, Pull and Push switched off for now, with refresh and the overflow button next to them', async () => {
@@ -310,8 +310,22 @@ describe('Sidebar', () => {
       expect(tabs()[0]?.querySelector('.mgit-badge')?.textContent).toBe('2');
       expect(tabs()[0]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(false);
       expect(tabs()[1]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(true);
-      // The other tabs still show their placeholder text.
-      expect(container.querySelectorAll('.mgit-panel__empty')).toHaveLength(3);
+      // The History and Reviews tabs still show their placeholder text.
+      const placeholders = Array.from(container.querySelectorAll('.mgit-panel__empty')).map((el) => el.textContent);
+      expect(placeholders).toContain('The history of this repository will appear here.');
+      expect(placeholders).toContain('Work that colleagues share for review will appear here.');
+    });
+
+    it('fills the Branches tab, and says "No commits yet, make your first commit" on Branches, History and Reviews in a repository without commits', async () => {
+      const fake = createFakeStore([fakeRepo('a')]);
+      fake.status.set('a', '# branch.oid (initial)\n# branch.head main\n? first.md\n');
+      await fake.store.rescan();
+      show(fake);
+      await settle();
+
+      const panels = Array.from(container.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
+      expect(panels[1]?.querySelector('.mgit-branches')).not.toBeNull();
+      expect(panels.slice(1).map((panel) => panel.textContent?.includes('No commits yet, make your first commit.'))).toEqual([true, true, true]);
     });
 
     it('keeps the choice between a list and folders when the sidebar is rebuilt after a rescan', async () => {

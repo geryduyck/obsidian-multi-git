@@ -98,6 +98,75 @@ export interface RepoStatus extends ParsedStatus {
   mergeInProgress: boolean;
 }
 
+/** A local branch, with what the Branches tab shows about it. */
+export interface LocalBranch {
+  name: string;
+  /** Full commit id of the tip. */
+  sha: string;
+  /** Short name of the upstream branch (`origin/feature/x`), or null when there is none. */
+  upstream: string | null;
+  /** Commits not yet on the upstream. Null when there is no upstream, or it is gone. */
+  ahead: number | null;
+  /** Commits on the upstream that are not here yet. Null when there is no upstream, or it is gone. */
+  behind: number | null;
+  /** True when the upstream branch was removed from the remote (after a fetch with pruning). */
+  upstreamGone: boolean;
+  /** Date of the last commit, in seconds since 1970. */
+  date: number;
+  /** True for the branch HEAD is on. */
+  current: boolean;
+  /** Commits that are on this branch and not on the default branch. Null for the default branch itself and when unknown. */
+  aheadOfDefault: number | null;
+  /** Commits that are on the default branch and not on this branch. Null for the default branch itself and when unknown. */
+  behindDefault: number | null;
+}
+
+/** A branch of the remote, as the last fetch left it. */
+export interface RemoteBranch {
+  remote: string;
+  /** Name without the remote (`feature/x` for `origin/feature/x`). */
+  name: string;
+  /** Full commit id of the tip. */
+  sha: string;
+  /** Date of the last commit, in seconds since 1970. */
+  date: number;
+}
+
+/** All branches of a repository, read with one `git for-each-ref` call. */
+export interface BranchListing {
+  local: LocalBranch[];
+  remote: RemoteBranch[];
+  /** Names of local branches the user was on recently, newest first (from the reflog). */
+  recent: string[];
+}
+
+/** Changes that were put aside (stashed) for one branch. */
+export interface ParkedEntry {
+  /** The branch the changes belong to, or a `(detached at ...)` label. */
+  branch: string;
+  /** Commit id of the stash. Stays the same while the stash list shifts. */
+  sha: string;
+}
+
+/**
+ * Set when restoring parked changes ended in a conflict. The stash stays in the list: the conflict
+ * milestone finishes or cancels the restore from this state.
+ */
+export interface ParkedRestoreState {
+  branch: string;
+  /** Commit id of the stash that is being restored. */
+  sha: string;
+  /** Files that have conflicts (relative to the repository). */
+  files: string[];
+}
+
+/** What reading the branches of a repository returns: the list, the default branch and the parked changes. */
+export interface BranchSnapshot {
+  listing: BranchListing;
+  defaultBranch: string | null;
+  parked: ParkedEntry[];
+}
+
 /** Everything the store knows about one repository. Fields that later milestones fill in start as null. */
 export interface RepoState {
   /** Light summary for the dropdown. Null until it was loaded. Follows the full status for the selected repository. */
@@ -108,8 +177,14 @@ export interface RepoState {
   status: RepoStatus | null;
   /** Names of the configured remotes. Null until loaded; an empty list means "no remote". */
   remotes: string[] | null;
-  /** Name of the default branch ("main"). Filled in by the branch milestone. */
+  /** Name of the default branch ("main", whatever its real name). Null until the branches were read. */
   defaultBranch: string | null;
+  /** Local and remote branches. Null until they were read (only the selected repository is read). */
+  branches: BranchListing | null;
+  /** Parked changes per branch. Empty until they were read. */
+  parked: ParkedEntry[];
+  /** Set while parked changes that came back with a conflict wait for a decision. Null otherwise. */
+  parkedRestore: ParkedRestoreState | null;
   /** True while a merge waits to be finished. Null until the status was read. The conflict milestone adds parked-change restores. */
   mergeInProgress: boolean | null;
   /** When the remote was last fetched (milliseconds since 1970). Filled in by the sync milestone. */
@@ -125,6 +200,9 @@ export function emptyRepoState(): RepoState {
     status: null,
     remotes: null,
     defaultBranch: null,
+    branches: null,
+    parked: [],
+    parkedRestore: null,
     mergeInProgress: null,
     lastFetchedAt: null,
     busyLabel: null,

@@ -3,13 +3,20 @@ import { mkdirSync } from 'node:fs';
 import { GitRunner } from '../../src/core/git/GitRunner';
 import { RepoStore } from '../../src/core/repo/RepoStore';
 import type { RepoInfo } from '../../src/core/repo/types';
+import { BranchColourService } from '../../src/core/services/BranchColourService';
+import { BranchService } from '../../src/core/services/BranchService';
 import { type ChangesLabels,ChangesService } from '../../src/core/services/ChangesService';
 import { DiffService } from '../../src/core/services/DiffService';
+import { ParkedChangesService } from '../../src/core/services/ParkedChangesService';
+import { SwitchFlow } from '../../src/core/services/SwitchFlow';
+import { DEFAULT_PALETTE } from '../../src/settings/types';
 import { sandboxRunnerConfig } from './fakeGit';
 import { GIT_OK } from './fakeStore';
 import { commitFile, createSandbox, type Sandbox, setIdentity } from './gitFixtures';
 
 export const LABELS: ChangesLabels = { stage: 'Staging', unstage: 'Unstaging', discard: 'Discarding', commit: 'Committing' };
+
+const BRANCH_LABELS = { create: 'Creating', switch: 'Switching', checkout: 'Checking out', rename: 'Renaming', delete: 'Deleting' };
 
 export interface ChangesFixture {
   sandbox: Sandbox;
@@ -19,6 +26,16 @@ export interface ChangesFixture {
   store: RepoStore;
   changes: ChangesService;
   diff: DiffService;
+  branches: BranchService;
+  parked: ParkedChangesService;
+  switchFlow: SwitchFlow;
+  colours: BranchColourService;
+  /** The colours the colour service stored, by branch name. */
+  storedColours: Record<string, string>;
+  /** The main branch the user chose in the settings (by repository id), for the default branch tests. */
+  overrides: Record<string, string>;
+  /** Names of the branches whose colours changed (`onChange` of the colour service). */
+  colourChanges: string[];
   /** Repositories whose open notes were "saved" before an operation, in order. */
   flushed: string[];
   git(...args: string[]): string;
@@ -45,22 +62,55 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
   if (options.commits !== false) commitFile(sandbox, dir, 'README.md', '# Project\n', 'Initial commit');
 
   const repo: RepoInfo = { id: 'project', name: 'project', vaultPath: 'project', absPath: dir };
+  const overrides: Record<string, string> = {};
+  const storedColours: Record<string, string> = {};
+  const colourChanges: string[] = [];
+  // The branch service and the store need each other: the store reads branches through the service.
+  const services: { branches: BranchService | null } = { branches: null };
   const store = new RepoStore({
     checkGit: () => Promise.resolve(GIT_OK),
     discover: () => Promise.resolve({ status: 'ok', repos: [repo] }),
     createRunner: (info) => new GitRunner(info.absPath, () => sandboxRunnerConfig(sandbox)),
+    loadBranches: (id, loadOptions) => {
+      if (!services.branches) throw new Error('The branch service is not ready.');
+      return services.branches.snapshot(id, loadOptions);
+    },
   });
   await store.rescan();
 
   const flushed: string[] = [];
-  const changes = new ChangesService({
-    store,
-    labels: LABELS,
-    beforeWorkingTreeChange: async (info) => {
-      flushed.push(info.id);
-      await options.beforeWorkingTreeChange?.(info);
+  const beforeWorkingTreeChange = async (info: RepoInfo): Promise<void> => {
+    flushed.push(info.id);
+    await options.beforeWorkingTreeChange?.(info);
+  };
+  const changes = new ChangesService({ store, labels: LABELS, beforeWorkingTreeChange });
+
+  const colours = new BranchColourService({
+    storage: {
+      read: () => storedColours,
+      write: (_id, next) => {
+        for (const key of Object.keys(storedColours)) delete storedColours[key];
+        Object.assign(storedColours, next);
+      },
+    },
+    getPalette: () => DEFAULT_PALETTE,
+    getDefaultBranch: (id) => store.getState(id)?.defaultBranch ?? null,
+    onChange: (id) => {
+      colourChanges.push(id);
     },
   });
+  const parked = new ParkedChangesService({ store, labels: { park: 'Parking', restore: 'Restoring' }, beforeWorkingTreeChange });
+  const branches = new BranchService({
+    store,
+    labels: BRANCH_LABELS,
+    getRemoteName: () => 'origin',
+    getDefaultOverride: (id) => overrides[id],
+    beforeWorkingTreeChange,
+    parked,
+    colours,
+  });
+  services.branches = branches;
+  const switchFlow = new SwitchFlow({ store, branches, parked, beforeWorkingTreeChange });
 
   return {
     sandbox,
@@ -68,6 +118,13 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
     repo,
     store,
     changes,
+    branches,
+    parked,
+    switchFlow,
+    colours,
+    storedColours,
+    overrides,
+    colourChanges,
     diff: new DiffService(store),
     flushed,
     git: (...args) => sandbox.git(dir, ...args),

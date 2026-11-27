@@ -35,6 +35,11 @@ export class MultiGitView extends ItemView {
     return Promise.resolve();
   }
 
+  /** Shows the Changes tab and puts the cursor in the commit message field. */
+  focusCommitBox(): void {
+    this.sidebar?.focusCommitBox();
+  }
+
   override onClose(): Promise<void> {
     this.sidebar?.destroy();
     this.sidebar = null;

@@ -9,9 +9,9 @@ import type { GitEnvironment } from '../../src/core/git/GitEnvironment';
 import MultiGitPlugin from '../../src/main';
 import { MultiGitView } from '../../src/ui/sidebar/MultiGitView';
 import { createFakeGitEnvironment } from '../helpers/fakeGit';
-import { createSandbox, type Sandbox } from '../helpers/gitFixtures';
+import { commitFile, createSandbox, type Sandbox, setIdentity } from '../helpers/gitFixtures';
 import { readManifest } from '../helpers/pluginManifest';
-import { type App as StubApp, createStubApp, type ItemView as StubItemView, Notice, type Plugin as StubPlugin } from '../stubs/obsidian';
+import { type App as StubApp, createStubApp, type FuzzySuggestModal, type ItemView as StubItemView, Menu,Modal, Notice, type Plugin as StubPlugin, TFolder } from '../stubs/obsidian';
 
 const manifest = readManifest();
 
@@ -59,12 +59,24 @@ describe('MultiGitPlugin smoke test', () => {
     expect(VIEW_TYPE_DIFF).toBe('multi-git-diff');
   });
 
-  it('registers the "Open Multi Git" and "Rescan repositories" commands', () => {
+  it('registers the Open, Rescan, Commit, New branch and Switch branch commands with stable ids', () => {
     expect(FULL_COMMAND_ID.open).toBe('multi-git:open');
     expect(FULL_COMMAND_ID.rescan).toBe('multi-git:rescan');
+    expect(FULL_COMMAND_ID.commit).toBe('multi-git:commit');
+    expect(FULL_COMMAND_ID.newBranch).toBe('multi-git:new-branch');
+    expect(FULL_COMMAND_ID.switchBranch).toBe('multi-git:switch-branch');
     expect(app.commands.commands.get('multi-git:open')?.name).toBe('Open Multi Git');
     expect(app.commands.commands.get('multi-git:rescan')?.name).toBe('Rescan repositories');
-    expect([...app.commands.commands.keys()].sort()).toEqual(['multi-git:open', 'multi-git:rescan']);
+    expect(app.commands.commands.get('multi-git:commit')?.name).toBe('Commit');
+    expect(app.commands.commands.get('multi-git:new-branch')?.name).toBe('New branch');
+    expect(app.commands.commands.get('multi-git:switch-branch')?.name).toBe('Switch branch');
+    expect([...app.commands.commands.keys()].sort()).toEqual([
+      'multi-git:commit',
+      'multi-git:new-branch',
+      'multi-git:open',
+      'multi-git:rescan',
+      'multi-git:switch-branch',
+    ]);
   });
 
   it('adds a git-branch ribbon icon that opens the view', async () => {
@@ -193,6 +205,94 @@ describe('MultiGitPlugin smoke test', () => {
 
     expect(app.workspace.leaves).toHaveLength(0);
     expect(app.workspace.revealed).toHaveLength(0);
+  });
+});
+
+describe('MultiGitPlugin: branch features', () => {
+  let sandbox: Sandbox;
+  let vault: string;
+  let dir: string;
+
+  beforeEach(() => {
+    Notice.reset();
+    Modal.reset();
+    Menu.reset();
+    sandbox = createSandbox();
+    vault = sandbox.path('vault');
+    dir = sandbox.path('vault', 'clients', 'project');
+    mkdirSync(dir, { recursive: true });
+    sandbox.git(dir, 'init');
+    setIdentity(sandbox, dir, { name: 'Test Person', email: 'test.person@example.test' });
+    commitFile(sandbox, dir, 'README.md', '# Project\n', 'Initial commit');
+    sandbox.git(dir, 'branch', 'other');
+  });
+
+  async function until(condition: () => boolean, what: string): Promise<void> {
+    const deadline = Date.now() + 8_000;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  it('shows the repository and the branch of the selected repository in the status bar', async () => {
+    const { registered } = await createLoadedPlugin(vault);
+
+    await until(() => registered.statusBarItems[0]?.textContent === 'projectmain', 'the status bar item');
+
+    expect(registered.statusBarItems).toHaveLength(1);
+    expect(registered.statusBarItems[0]?.getAttribute('aria-label')).toBe('Multi Git: project, branch main');
+  });
+
+  it('"Switch branch" opens a search over the branches and switches to the branch that is chosen', async () => {
+    const { app } = await createLoadedPlugin(vault);
+
+    app.commands.executeCommandById('multi-git:switch-branch');
+    await until(() => Modal.opened.length > 0, 'the branch search');
+    const search = Modal.opened.at(-1) as unknown as FuzzySuggestModal<unknown>;
+
+    expect(search.placeholder).toBe('Switch to a branch...');
+    expect(search.suggestions()).toEqual(['main (current)', 'other']);
+    search.choose('other');
+    await until(() => sandbox.git(dir, 'branch', '--show-current') === 'other', 'the switch');
+  });
+
+  it('"New branch" opens the dialog for the selected repository', async () => {
+    const { app } = await createLoadedPlugin(vault);
+
+    app.commands.executeCommandById('multi-git:new-branch');
+    await until(() => Modal.opened.length > 0, 'the dialog');
+
+    expect((Modal.opened.at(-1) as unknown as { titleEl: HTMLElement }).titleEl.textContent).toBe('New branch');
+  });
+
+  it('"Commit" shows the sidebar', async () => {
+    const { app } = await createLoadedPlugin(vault);
+
+    app.commands.executeCommandById('multi-git:commit');
+    await until(() => app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR).length === 1, 'the sidebar');
+
+    const content = (app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR)[0]?.view as unknown as StubItemView).contentEl;
+    expect(content.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Changes');
+  });
+
+  it('adds "Multi Git: new branch here" to the menu of a folder in the repository, and selects that repository first', async () => {
+    const other = sandbox.path('vault', 'clients', 'second');
+    mkdirSync(other, { recursive: true });
+    sandbox.git(other, 'init');
+    setIdentity(sandbox, other, { name: 'Test Person', email: 'test.person@example.test' });
+    commitFile(sandbox, other, 'README.md', '# Second\n', 'Initial commit');
+    const { app } = await createLoadedPlugin(vault);
+
+    const menu = new Menu();
+    app.workspace.trigger('file-menu', menu, new TFolder('clients/second/notes'), 'file-explorer');
+    expect(menu.items.map((item) => item.title)).toEqual(['Multi Git: new branch here', 'Multi Git: show in Multi Git']);
+    void menu.items[0]?.callback?.();
+    await until(() => Modal.opened.length > 0, 'the dialog');
+
+    const content = (Modal.opened.at(-1) as unknown as { contentEl: HTMLElement }).contentEl;
+    // The dialog is about the second repository: it has no branch called "other" to start from.
+    expect(Array.from(content.querySelectorAll('select option')).map((option) => option.textContent)).toEqual(['main (default)']);
   });
 });
 

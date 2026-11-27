@@ -78,6 +78,20 @@ describe('RepoSelector', () => {
     expect(options()[0]?.querySelector('.mgit-option__branch')?.textContent).toBe('main');
   });
 
+  it('draws the dot of each repository in the colour of its current branch, main in the neutral colour', async () => {
+    fake = createFakeStore(['alpha', 'beta'].map(fakeRepo));
+    fake.status.set('beta', statusOutput('feature/intro'));
+    await fake.store.rescan();
+    selector = new RepoSelector(container, fake.store, new PopoverGroup(), (_repoId, branch) => (branch === 'feature/intro' ? '#3b82f6' : null));
+    const chip = container.querySelector<HTMLButtonElement>('.mgit-chip') as HTMLButtonElement;
+
+    chip.click();
+    await settle();
+
+    const dots = Array.from(container.querySelectorAll<HTMLElement>('[role="option"] .mgit-dot')).map((dot) => dot.style.getPropertyValue('--mgit-branch-colour'));
+    expect(dots).toEqual(['', '#3b82f6']);
+  });
+
   it('moves with the arrow keys, wraps around at both ends, and jumps with Home and End', async () => {
     const { chip, focused } = await open(['alpha', 'beta', 'gamma']);
     chip.click();

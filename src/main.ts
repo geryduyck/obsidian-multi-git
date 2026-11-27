@@ -5,16 +5,26 @@ import { discoverRepos,type DiscoveryResult } from './core/discovery/RepoDiscove
 import { GitEnvironment } from './core/git/GitEnvironment';
 import { GitRunner } from './core/git/GitRunner';
 import { RepoStore } from './core/repo/RepoStore';
+import type { RepoInfo } from './core/repo/types';
+import { BranchColourService } from './core/services/BranchColourService';
+import { BranchService } from './core/services/BranchService';
 import { ChangesService } from './core/services/ChangesService';
 import { DiffService } from './core/services/DiffService';
+import { ParkedChangesService } from './core/services/ParkedChangesService';
+import { SwitchFlow } from './core/services/SwitchFlow';
 import { openInFileManager } from './core/system/openFolder';
 import { DataStore, type SettingKey } from './settings/DataStore';
 import { SettingsTab } from './settings/SettingsTab';
 import { Debouncer } from './shared/scheduler';
+import { BranchActions, PendingSwitch } from './ui/integration/BranchActions';
 import { EditorFlush } from './ui/integration/EditorFlush';
+import { registerFolderMenu } from './ui/integration/folderMenu';
 import { openDiff, openRepoFile } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
+import { StatusBarItem } from './ui/integration/StatusBarItem';
+import { BranchSwitcherModal } from './ui/modals/BranchSwitcherModal';
 import { ConfirmModal } from './ui/modals/ConfirmModal';
+import { orderBranches } from './ui/sidebar/branchList';
 import { MultiGitView } from './ui/sidebar/MultiGitView';
 import type { SidebarHost } from './ui/sidebar/SidebarHost';
 import { STRINGS } from './ui/strings';
@@ -39,6 +49,11 @@ export default class MultiGitPlugin extends Plugin {
   private repoStore!: RepoStore;
   private changes!: ChangesService;
   private diffService!: DiffService;
+  private colours!: BranchColourService;
+  private branchService!: BranchService;
+  private pendingSwitch!: PendingSwitch;
+  private branchActions!: BranchActions;
+  private statusBar!: StatusBarItem;
 
   /** Resolves when the scan that starts with the workspace has finished. Handy for tests. */
   initialScan: Promise<void> = Promise.resolve();
@@ -65,6 +80,7 @@ export default class MultiGitPlugin extends Plugin {
       discover: () => this.discover(),
       createRunner: (repo) => new GitRunner(repo.absPath, () => this.gitEnvironment.runnerConfig()),
       getInitialSelectedId: () => this.dataStore.data.lastSelectedRepoId,
+      loadBranches: (repoId, options) => this.branchService.snapshot(repoId, { recomputeDefault: options.recomputeDefault }),
     });
     this.register(() => {
       this.repoStore.destroy();
@@ -85,6 +101,55 @@ export default class MultiGitPlugin extends Plugin {
       beforeWorkingTreeChange: (repo) => editorFlush.saveOpenFilesIn(repo),
     });
     this.diffService = new DiffService(this.repoStore);
+
+    this.colours = new BranchColourService({
+      storage: {
+        read: (repoId) => this.dataStore.branchColours(repoId),
+        write: (repoId, colours) => {
+          this.dataStore.setBranchColours(repoId, colours);
+        },
+      },
+      getPalette: () => this.dataStore.settings.palette,
+      getDefaultBranch: (repoId) => this.repoStore.getState(repoId)?.defaultBranch ?? null,
+      onChange: (repoId) => {
+        this.repoStore.notifyBranchesChanged(repoId);
+      },
+    });
+    const beforeWorkingTreeChange = (repo: RepoInfo): Promise<void> => editorFlush.saveOpenFilesIn(repo);
+    const parked = new ParkedChangesService({
+      store: this.repoStore,
+      labels: { park: STRINGS.branches.busy.park, restore: STRINGS.branches.busy.restore },
+      beforeWorkingTreeChange,
+    });
+    this.branchService = new BranchService({
+      store: this.repoStore,
+      labels: STRINGS.branches.busy,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      getDefaultOverride: (repoId) => this.dataStore.defaultBranchOverride(repoId),
+      beforeWorkingTreeChange,
+      parked,
+      colours: this.colours,
+    });
+    this.pendingSwitch = new PendingSwitch(this.repoStore);
+    this.register(() => {
+      this.pendingSwitch.destroy();
+    });
+    this.branchActions = new BranchActions({
+      app: this.app,
+      store: this.repoStore,
+      branches: this.branchService,
+      switchFlow: new SwitchFlow({ store: this.repoStore, branches: this.branchService, parked, beforeWorkingTreeChange }),
+      colours: this.colours,
+      pending: this.pendingSwitch,
+      changes: this.changes,
+      getPalette: () => this.dataStore.settings.palette,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      notify: (message) => {
+        new Notice(message);
+      },
+      confirm: (options) => new ConfirmModal(this.app, options).prompt(),
+      focusCommitBox: () => this.focusCommitBox(),
+    });
 
     this.watchSettings();
 
@@ -107,6 +172,55 @@ export default class MultiGitPlugin extends Plugin {
       name: STRINGS.commands.rescan,
       callback: () => {
         void this.rescan(true);
+      },
+    });
+
+    this.addCommand({
+      id: COMMAND_ID.commit,
+      name: STRINGS.commands.commit,
+      callback: () => {
+        void this.focusCommitBox();
+      },
+    });
+    this.addCommand({
+      id: COMMAND_ID.newBranch,
+      name: STRINGS.commands.newBranch,
+      callback: () => {
+        void this.branchActions.createBranch();
+      },
+    });
+    this.addCommand({
+      id: COMMAND_ID.switchBranch,
+      name: STRINGS.commands.switchBranch,
+      callback: () => {
+        void this.openBranchSwitcher();
+      },
+    });
+
+    this.statusBar = new StatusBarItem(this.addStatusBarItem(), {
+      store: this.repoStore,
+      colourOf: (repoId, branch) => this.colours.colourOf(repoId, branch),
+      getActivePath: () => this.app.workspace.getActiveFile()?.path ?? null,
+      onOpen: () => {
+        void this.activateView();
+      },
+    });
+    this.register(() => {
+      this.statusBar.destroy();
+    });
+    this.registerEvent(
+      this.app.workspace.on('active-leaf-change', () => {
+        this.statusBar.update();
+      }),
+    );
+    registerFolderMenu(this, this.repoStore, {
+      newBranch: (repoId) => {
+        this.repoStore.select(repoId);
+        void this.branchActions.createBranch(repoId);
+      },
+      show: (repoId) => {
+        this.repoStore.select(repoId);
+        void this.activateView();
       },
     });
 
@@ -139,6 +253,33 @@ export default class MultiGitPlugin extends Plugin {
     await workspace.revealLeaf(leaf);
   }
 
+  /** Shows the sidebar on the Changes tab with the cursor in the commit message field. */
+  async focusCommitBox(): Promise<void> {
+    await this.activateView();
+    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR)[0]?.view;
+    if (view instanceof MultiGitView) view.focusCommitBox();
+  }
+
+  /** The "Switch branch" command: a search box over the branches of the selected repository. */
+  private async openBranchSwitcher(): Promise<void> {
+    const id = this.repoStore.selectedRepoId;
+    if (id === null) {
+      new Notice(STRINGS.branches.notices.noRepository);
+      return;
+    }
+    await Promise.all([this.repoStore.refreshStatus(id), this.repoStore.refreshBranches(id)]);
+    const state = this.repoStore.getState(id);
+    const local = state?.branches?.local ?? [];
+    if (local.length === 0) {
+      new Notice(STRINGS.branches.notices.noBranches);
+      return;
+    }
+    const choices = orderBranches(local, state?.defaultBranch ?? null).map((branch) => ({ name: branch.name, current: branch.current }));
+    new BranchSwitcherModal(this.app, choices, (name) => {
+      void this.branchActions.switchTo(id, name);
+    }).open();
+  }
+
   /** Looks for repositories again. `manual` (menu and command) also tells the user what was found. */
   async rescan(manual: boolean): Promise<void> {
     await this.repoStore.rescan();
@@ -160,8 +301,17 @@ export default class MultiGitPlugin extends Plugin {
     const stop = this.dataStore.on('settingsChanged', (keys) => {
       if (keys.includes('gitBinaryPath')) this.gitEnvironment.configure({ binaryPath: this.dataStore.settings.gitBinaryPath });
       if (keys.some((key) => SCAN_SETTINGS.includes(key))) rescanSoon.trigger();
+      // The remote decides which branch is the main one: look again.
+      if (keys.includes('remoteName') && this.repoStore.selectedRepoId !== null) {
+        void this.repoStore.refreshBranches(this.repoStore.selectedRepoId, { recomputeDefault: true });
+      }
     });
     this.register(stop);
+    this.register(
+      this.dataStore.on('defaultBranchOverridesChanged', (ids) => {
+        for (const id of ids) void this.repoStore.refreshBranches(id, { recomputeDefault: true });
+      }),
+    );
   }
 
   private createHost(): SidebarHost {
@@ -204,8 +354,13 @@ export default class MultiGitPlugin extends Plugin {
       openFile: (repo, repoPath) => {
         void openRepoFile(this.app, repo, repoPath);
       },
-      // Creating a branch arrives with the branch features: until then the commit box switches its button off.
-      createBranch: null,
+      createBranch: () => {
+        void this.branchActions.createBranch();
+      },
+      branchActions: this.branchActions,
+      colours: this.colours,
+      pendingSwitch: this.pendingSwitch,
+      getRemoteName: () => this.dataStore.settings.remoteName,
     };
   }
 

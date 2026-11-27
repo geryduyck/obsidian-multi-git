@@ -137,7 +137,13 @@ describe('esbuild.config.mjs', () => {
       const plugin = new PluginClass!(app, readManifest());
       plugin.load();
       await plugin.loadResult;
-      expect([...app.commands.commands.keys()]).toEqual(['multi-git:open', 'multi-git:rescan']);
+      expect([...app.commands.commands.keys()]).toEqual([
+        'multi-git:open',
+        'multi-git:rescan',
+        'multi-git:commit',
+        'multi-git:new-branch',
+        'multi-git:switch-branch',
+      ]);
       expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff']);
     });
   });

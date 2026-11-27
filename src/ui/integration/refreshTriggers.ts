@@ -7,7 +7,8 @@ import type { RepoStore } from '../../core/repo/RepoStore';
  * Connects Obsidian's events to the status refresh of the selected repository (technical plan 3.9):
  *
  *   - a note or file of that repository is created, changed, deleted or renamed: a debounced refresh;
- *   - the window gets the focus: a refresh when HEAD moved while the user was elsewhere (a terminal, say).
+ *   - the window gets the focus: a refresh when HEAD moved while the user was elsewhere (a terminal, say), and
+ *     otherwise a new look at the branches (one made or deleted there does not move HEAD).
  *
  * Call it once Obsidian's layout is ready: before that Obsidian reports every existing file as "created".
  * The listeners are removed with the plugin.
@@ -42,6 +43,6 @@ export function registerRefreshTriggers(plugin: Plugin, store: RepoStore): void 
   );
 
   plugin.registerDomEvent(window, 'focus', () => {
-    void store.refreshIfHeadChanged();
+    void store.refreshAfterAbsence();
   });
 }

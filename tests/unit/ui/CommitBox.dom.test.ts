@@ -318,12 +318,12 @@ describe('CommitBox (functional plan 6.2)', () => {
       expect(h.createBranch).toHaveBeenCalledTimes(1);
     });
 
-    it('is switched off, with a tooltip, until the branch features exist', () => {
+    it('is switched off, with a tooltip, when the host cannot create a branch', () => {
       const h = mount(model({ branch: 'main', onDefaultBranch: true }), { createBranch: false });
       const button = h.box.warningEl.querySelector('button');
 
       expect(button?.getAttribute('aria-disabled')).toBe('true');
-      expect(button?.title).toBe('Creating a branch arrives with the Branches tab');
+      expect(button?.title).toBe('Creating a branch is not available right now');
       expect(() => button?.click()).not.toThrow();
     });
   });

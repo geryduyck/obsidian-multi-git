@@ -18,7 +18,7 @@ export type ChangesLayout = 'flat' | 'tree';
 /** The part of the sidebar host that the Changes tab uses. */
 export type ChangesPanelHost = Pick<
   SidebarHost,
-  'store' | 'changes' | 'getChangesSettings' | 'setAskStageAllOnCommit' | 'confirm' | 'notify' | 'openDiff' | 'openFile' | 'createBranch'
+  'store' | 'changes' | 'getChangesSettings' | 'setAskStageAllOnCommit' | 'confirm' | 'notify' | 'openDiff' | 'openFile' | 'createBranch' | 'colours' | 'pendingSwitch'
 >;
 
 export interface ChangesPanelOptions {
@@ -46,6 +46,8 @@ const byPath = (a: { path: string }, b: { path: string }): number => a.path.loca
 export class ChangesPanel {
   readonly el: HTMLElement;
   private readonly listsEl: HTMLElement;
+  private readonly pendingEl: HTMLElement;
+  private readonly pendingText: HTMLElement;
   private readonly layoutButton: IconButton;
   private readonly commitBox: CommitBox;
   private readonly unsubscribe: (() => void)[] = [];
@@ -73,6 +75,15 @@ export class ChangesPanel {
     });
     this.listsEl = this.el.createDiv({ cls: 'mgit-changes__lists' });
 
+    // A switch that waits for this commit ("Commit first"): say so, and let the user give it up.
+    this.pendingEl = this.el.createDiv({ cls: 'mgit-pending', attr: { role: 'status' } });
+    this.pendingText = this.pendingEl.createSpan({ cls: 'mgit-pending__text' });
+    const giveUp = this.pendingEl.createEl('button', { cls: 'mgit-pending__cancel', text: STRINGS.commitBox.pendingSwitchCancel, attr: { type: 'button' } });
+    giveUp.addEventListener('click', () => {
+      const id = this.host.store.selectedRepoId;
+      if (id !== null) this.host.pendingSwitch.cancel(id);
+    });
+
     const handlers: CommitBoxHandlers = {
       commit: (message, stageAll) => this.commit(message, stageAll),
       confirmStageAll: () => this.confirmStageAll(),
@@ -94,6 +105,13 @@ export class ChangesPanel {
       store.on('busyChanged', (id) => {
         if (id === store.selectedRepoId) this.commitBox.update(this.commitModel(this.currentState()));
       }),
+      // The default branch and the branch colours arrive with the branches.
+      store.on('branchesChanged', (id) => {
+        if (id === store.selectedRepoId) this.render();
+      }),
+      host.pendingSwitch.onChange(() => {
+        this.renderPending();
+      }),
     );
     this.applyLayoutButton();
     this.render();
@@ -103,6 +121,11 @@ export class ChangesPanel {
     for (const stop of this.unsubscribe.splice(0)) stop();
     this.commitBox.destroy();
     this.el.remove();
+  }
+
+  /** Puts the cursor in the commit message field (the "Commit" command and "Commit first"). */
+  focusCommitBox(): void {
+    this.commitBox.focus();
   }
 
   // -- state -----------------------------------------------------------------------------------
@@ -115,11 +138,11 @@ export class ChangesPanel {
   private commitModel(state: RepoState | undefined): CommitBoxModel {
     const status = state?.status ?? null;
     const branch = status?.branch;
+    const id = this.host.store.selectedRepoId;
     return {
       branch: branch?.head ?? null,
       detachedAt: branch?.detached && branch.oid ? branch.oid.slice(0, 7) : null,
-      // Branch colours arrive with the branch features: until then every branch uses the neutral colour.
-      colour: null,
+      colour: id !== null && branch?.head ? this.host.colours.colourOf(id, branch.head) : null,
       stagedCount: status?.staged.length ?? 0,
       changedCount: status?.unstaged.length ?? 0,
       conflictCount: status?.conflicted.length ?? 0,
@@ -145,11 +168,19 @@ export class ChangesPanel {
 
   // -- drawing ---------------------------------------------------------------------------------
 
+  private renderPending(): void {
+    const id = this.host.store.selectedRepoId;
+    const pending = id === null ? null : this.host.pendingSwitch.get(id);
+    this.pendingEl.hidden = pending === null;
+    this.pendingText.setText(pending ? STRINGS.commitBox.pendingSwitch(pending.target) : '');
+  }
+
   private render(): void {
     const state = this.currentState();
     const status = state?.status ?? null;
     this.options.onCount(status ? countChangedFiles(status) : null);
     this.commitBox.update(this.commitModel(state));
+    this.renderPending();
 
     // Redrawing loses the hover and the focus: skip it when nothing visible changed.
     const signature = JSON.stringify([status, state?.summaryError ?? null, this.layout, [...this.collapsedGroups], [...this.collapsedFolders]]);

@@ -1,0 +1,81 @@
+/* Branch dialogs: name field, start point, colour swatches and the "unfinished changes" choices */
+
+.mgit-modal {
+  --mgit-main-colour: var(--text-faint);
+}
+
+.mgit-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin-bottom: var(--size-4-3);
+}
+
+.mgit-field__label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.mgit-field__input {
+  width: 100%;
+}
+
+.mgit-field__message {
+  min-height: 1.4em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-field__message--error {
+  color: var(--text-error);
+}
+
+.mgit-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.mgit-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: var(--mgit-branch-colour, var(--mgit-main-colour));
+  border: 2px solid transparent;
+  border-radius: 50%;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.mgit-swatch:hover {
+  border-color: var(--background-modifier-border-hover);
+}
+
+.mgit-swatch:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.mgit-swatch--selected {
+  border-color: var(--text-normal);
+  box-shadow: 0 0 0 2px var(--background-primary) inset;
+}
+
+.mgit-guard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  margin-bottom: var(--size-4-3);
+}
+
+.mgit-guard__option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-1);
+}
+
+.mgit-guard__hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}

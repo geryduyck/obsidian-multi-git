@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DataStore, type Persistence, SAVE_DELAY_MS } from '../../../src/settings/DataStore';
 import { SettingsTab } from '../../../src/settings/SettingsTab';
-import { createDefaultData, DEFAULT_PALETTE, migrate, type PluginData } from '../../../src/settings/types';
+import { createDefaultData, DEFAULT_PALETTE, formatDefaultBranchLines, migrate, parseDefaultBranchLines, type PluginData, sanitiseSettings } from '../../../src/settings/types';
 import type { Scheduler } from '../../../src/shared/scheduler';
 import { createFakeGitEnvironment } from '../../helpers/fakeGit';
 import { createStubApp, Plugin as StubPluginClass, Setting, StubElement } from '../../stubs/obsidian';
@@ -262,7 +262,7 @@ describe('SettingsTab', () => {
     return items.flatMap((item) => ('items' in item && item.items ? flatten(item.items as never) : [item as never]));
   }
 
-  it('offers exactly these settings: mode, single path, exclusions, depth, git program with a test button, remote name, and the two Changes toggles', async () => {
+  it('offers exactly these settings: mode, single path, exclusions, depth, git program with a test button, remote name, the branch colours, the main branch per repository and the two Changes toggles', async () => {
     const { tab } = await createTab();
 
     const rows = flatten(tab.getSettingDefinitions());
@@ -274,11 +274,29 @@ describe('SettingsTab', () => {
       'maxScanDepth',
       'render',
       'remoteName',
+      'palette',
+      'defaultBranches',
       'confirmDiscard',
       'askStageAllOnCommit',
     ]);
-    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text', 'toggle', 'toggle']);
+    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text', 'textarea', 'textarea', 'toggle', 'toggle']);
     expect(typeof rows[4]?.render).toBe('function');
+  });
+
+  it('reads and writes the branch colours (one per line) and the main branch of each repository', async () => {
+    const { tab, store } = await createTab();
+
+    tab.setControlValue('palette', '#112233\nnot a colour\n#445566');
+    tab.setControlValue('defaultBranches', 'clients/acme: develop\n.: trunk');
+
+    expect(store.settings.palette).toEqual(['#112233', '#445566']);
+    expect(tab.getControlValue('palette')).toBe('#112233\n#445566');
+    expect(store.defaultBranchOverride('clients/acme')).toBe('develop');
+    expect(store.defaultBranchOverride('')).toBe('trunk');
+    expect(tab.getControlValue('defaultBranches')).toBe('.: trunk\nclients/acme: develop');
+
+    tab.setControlValue('defaultBranches', '');
+    expect(store.defaultBranchOverride('clients/acme')).toBeUndefined();
   });
 
   it('shows the folder row only in single mode', async () => {
@@ -385,5 +403,65 @@ describe('SettingsTab', () => {
 
     expect(store.settings).toMatchObject({ confirmDiscard: false, askStageAllOnCommit: false });
     expect([tab.getControlValue('confirmDiscard'), tab.getControlValue('askStageAllOnCommit')]).toEqual([false, false]);
+  });
+});
+
+describe('branch settings (functional plan 7.5 and 14)', () => {
+  it('keeps only valid hex colours in the palette, lower-cased and without doubles, and falls back to the default when none is left', () => {
+    expect(sanitiseSettings({ palette: ['#3B82F6', ' #10b981 ', 'red', '#12', 'url(x)', '#3b82f6', '#abcdef12'] }).palette).toEqual([
+      '#3b82f6',
+      '#10b981',
+      '#abcdef12',
+    ]);
+    expect(sanitiseSettings({ palette: ['red', 'blue'] }).palette).toEqual([...DEFAULT_PALETTE]);
+  });
+
+  it('drops stored branch colours that are not hex colours', () => {
+    const { repos } = migrate({ repos: { a: { branchColours: { x: '#3b82f6', y: 'red', z: 'url(javascript:1)' } } } });
+
+    expect(repos.a?.branchColours).toEqual({ x: '#3b82f6' });
+  });
+
+  it('reads and writes the "main branch per repository" lines, with the vault folder written as a dot', () => {
+    const overrides = parseDefaultBranchLines('clients/acme: develop\n.: trunk\n  bad line \nclients/empty:\n../outside: x\nname with spaces: has space');
+
+    expect(overrides).toEqual({ 'clients/acme': 'develop', '': 'trunk' });
+    expect(
+      formatDefaultBranchLines({
+        'clients/acme': { branchColours: {}, defaultBranchOverride: 'develop' },
+        '': { branchColours: {}, defaultBranchOverride: 'trunk' },
+        other: { branchColours: {} },
+      }),
+    ).toBe('.: trunk\nclients/acme: develop');
+  });
+});
+
+describe('DataStore branch data', () => {
+  it('stores branch colours per repository and saves them', async () => {
+    const { store, saved } = createStore();
+    await store.load();
+
+    store.setBranchColours('clients/acme', { 'feature/x': '#3b82f6' });
+    await store.flush();
+
+    expect(store.branchColours('clients/acme')).toEqual({ 'feature/x': '#3b82f6' });
+    expect(store.branchColours('other')).toEqual({});
+    expect(saved.at(-1)?.repos['clients/acme']?.branchColours).toEqual({ 'feature/x': '#3b82f6' });
+  });
+
+  it('sets, changes and removes the main branch of repositories, and tells which repositories changed', async () => {
+    const { store } = createStore();
+    await store.load();
+    const seen: (readonly string[])[] = [];
+    store.on('defaultBranchOverridesChanged', (ids) => seen.push(ids));
+
+    store.setDefaultBranchOverrides({ a: 'develop', b: 'trunk' });
+    store.setDefaultBranchOverrides({ a: 'develop', b: 'master' });
+    store.setDefaultBranchOverrides({ a: 'develop' });
+    store.setDefaultBranchOverrides({ a: 'develop' });
+
+    expect(seen).toEqual([['a', 'b'], ['b'], ['b']]);
+    expect(store.defaultBranchOverride('a')).toBe('develop');
+    expect(store.defaultBranchOverride('b')).toBeUndefined();
   });
 });

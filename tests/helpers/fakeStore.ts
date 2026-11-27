@@ -1,7 +1,7 @@
 import type { DiscoveryResult } from '../../src/core/discovery/RepoDiscovery';
 import type { GitCheck } from '../../src/core/git/GitEnvironment';
 import { RepoStore, type RepoStoreOptions } from '../../src/core/repo/RepoStore';
-import type { RepoInfo } from '../../src/core/repo/types';
+import type { BranchSnapshot, RepoInfo } from '../../src/core/repo/types';
 
 export const GIT_OK: GitCheck = { ok: true, path: '/usr/bin/git', version: '2.50.0', error: null };
 
@@ -21,6 +21,21 @@ export interface FakeStore {
   git: { check: GitCheck };
   /** What `git status` says per repository id (clean `main` when not set). */
   status: Map<string, string>;
+  /** What the branch service reports per repository id. Without an entry: the repository has `main` only, and main is the default branch. */
+  branches: Map<string, BranchSnapshot>;
+}
+
+/** A repository that has a `main` branch only. */
+export function mainOnlySnapshot(): BranchSnapshot {
+  return {
+    listing: {
+      local: [{ name: 'main', sha: 'a'.repeat(40), upstream: null, ahead: null, behind: null, upstreamGone: false, date: 1_700_000_000, current: true, aheadOfDefault: null, behindDefault: null }],
+      remote: [],
+      recent: [],
+    },
+    defaultBranch: 'main',
+    parked: [],
+  };
 }
 
 /** A RepoStore wired to fakes: no process, no disk. Call `await store.rescan()` to fill it. */
@@ -28,7 +43,9 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
   const discovery = { result: { status: 'ok', repos: [...repos] } as DiscoveryResult };
   const git = { check: GIT_OK };
   const status = new Map<string, string>();
+  const branches = new Map<string, BranchSnapshot>();
   const store = new RepoStore({
+    loadBranches: (id) => Promise.resolve(branches.get(id) ?? mainOnlySnapshot()),
     checkGit: () => Promise.resolve(git.check),
     discover: () => Promise.resolve(discovery.result),
     createRunner: (info) => ({
@@ -44,5 +61,5 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
     }),
     ...options,
   });
-  return { store, discovery, git, status };
+  return { store, discovery, git, status, branches };
 }

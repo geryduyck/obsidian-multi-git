@@ -3,7 +3,7 @@ import { type App, type Plugin, PluginSettingTab, type Setting, type SettingDefi
 import type { GitCheck, GitEnvironment } from '../core/git/GitEnvironment';
 import { STRINGS } from '../ui/strings';
 import type { DataStore } from './DataStore';
-import { MAX_SCAN_DEPTH, MIN_SCAN_DEPTH, type PluginSettings } from './types';
+import { formatDefaultBranchLines, MAX_SCAN_DEPTH, MIN_SCAN_DEPTH, parseDefaultBranchLines, type PluginSettings } from './types';
 
 /** What the settings tab needs from the plugin. */
 export interface SettingsTabHost {
@@ -91,6 +91,22 @@ export class SettingsTab extends PluginSettingTab {
       },
       {
         type: 'group',
+        heading: text.groupBranches,
+        items: [
+          {
+            name: text.palette.name,
+            desc: text.palette.desc,
+            control: { type: 'textarea', key: 'palette', placeholder: text.palette.placeholder, rows: 5 },
+          },
+          {
+            name: text.defaultBranches.name,
+            desc: text.defaultBranches.desc,
+            control: { type: 'textarea', key: 'defaultBranches', placeholder: text.defaultBranches.placeholder, rows: 3 },
+          },
+        ],
+      },
+      {
+        type: 'group',
         heading: text.groupChanges,
         items: [
           {
@@ -123,6 +139,10 @@ export class SettingsTab extends PluginSettingTab {
         return settings.gitBinaryPath;
       case 'remoteName':
         return settings.remoteName;
+      case 'palette':
+        return settings.palette.join('\n');
+      case 'defaultBranches':
+        return formatDefaultBranchLines(this.host.data.data.repos);
       case 'confirmDiscard':
         return settings.confirmDiscard;
       case 'askStageAllOnCommit':
@@ -151,6 +171,12 @@ export class SettingsTab extends PluginSettingTab {
         break;
       case 'remoteName':
         if (typeof value === 'string') data.updateSettings({ remoteName: value });
+        break;
+      case 'palette':
+        if (typeof value === 'string') data.updateSettings({ palette: value.split(/\r?\n/) });
+        break;
+      case 'defaultBranches':
+        if (typeof value === 'string') data.setDefaultBranchOverrides(parseDefaultBranchLines(value));
         break;
       case 'confirmDiscard':
         if (typeof value === 'boolean') data.updateSettings({ confirmDiscard: value });

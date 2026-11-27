@@ -36,10 +36,21 @@ export class StubElement {
   readonly attributes = new Map<string, string>();
   /** CSS custom properties set through `setCssProps`. */
   readonly cssProps = new Map<string, string>();
+  /** Listeners added with `addEventListener`, by event type. `dispatch()` calls them. */
+  readonly listeners = new Map<string, Listener[]>();
   parent: StubElement | null = null;
   text = '';
 
   constructor(readonly tagName = 'div') {}
+
+  addEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  /** Calls the listeners of an event, like the browser would for a click or a key press. */
+  dispatch(type: string, ...args: unknown[]): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(...args);
+  }
 
   createEl(tag: string, info: StubElementInfo = {}): StubElement {
     const child = new StubElement(tag);
@@ -402,6 +413,13 @@ export class Workspace extends Events {
     return leaf;
   }
 
+  /** The note that is open. Stub detail: tests set it directly. */
+  activeFile: TFile | null = null;
+
+  getActiveFile(): TFile | null {
+    return this.activeFile;
+  }
+
   getRightLeaf(_split: boolean): WorkspaceLeaf | null {
     const leaf = new WorkspaceLeaf(this.app, 'right');
     this.leaves.push(leaf);
@@ -704,6 +722,13 @@ export class Scope {
  * on Escape by itself: the stub does the same through `scope`.
  */
 export class Modal {
+  /** Every modal that was opened, so a test can reach one that the code under test created itself. Call `Modal.reset()` between tests. */
+  static readonly opened: Modal[] = [];
+
+  static reset(): void {
+    Modal.opened.length = 0;
+  }
+
   readonly containerEl: HTMLElement = createStubElement();
   readonly modalEl: HTMLElement = createStubElement();
   readonly titleEl: HTMLElement = createStubElement();
@@ -725,6 +750,7 @@ export class Modal {
 
   open(): void {
     this.isOpen = true;
+    Modal.opened.push(this);
     this.onOpen();
   }
 
@@ -737,6 +763,33 @@ export class Modal {
   onOpen(): void {}
 
   onClose(): void {}
+}
+
+/** A search box over a list of items. Stub detail: tests call `choose()` to pick an item, like a click would. */
+export abstract class FuzzySuggestModal<T> extends Modal {
+  placeholder = '';
+
+  setPlaceholder(placeholder: string): this {
+    this.placeholder = placeholder;
+    return this;
+  }
+
+  abstract getItems(): T[];
+  abstract getItemText(item: T): string;
+  abstract onChooseItem(item: T, evt: MouseEvent | KeyboardEvent): void;
+
+  /** The texts of the items, as the list would show them. */
+  suggestions(): string[] {
+    return this.getItems().map((item) => this.getItemText(item));
+  }
+
+  /** Picks the item whose text is `text` and closes the dialog. */
+  choose(text: string): void {
+    const item = this.getItems().find((candidate) => this.getItemText(candidate) === text);
+    if (!item) throw new Error(`No item "${text}"`);
+    this.close();
+    this.onChooseItem(item, new MouseEvent('click'));
+  }
 }
 
 /** A text field of a `Setting`. `type()` is the test's way of typing into it. Stub detail. */
@@ -838,7 +891,11 @@ export class MenuItem {
   title = '';
   icon = '';
   disabled = false;
+  warning = false;
+  section = '';
   callback: (() => unknown) | null = null;
+  /** The element of the entry. Real Obsidian has one at run time but does not document it. Stub detail. */
+  readonly dom: HTMLElement = createStubElement();
 
   setTitle(title: string): this {
     this.title = title;
@@ -852,6 +909,16 @@ export class MenuItem {
 
   setDisabled(disabled: boolean): this {
     this.disabled = disabled;
+    return this;
+  }
+
+  setWarning(warning: boolean): this {
+    this.warning = warning;
+    return this;
+  }
+
+  setSection(section: string): this {
+    this.section = section;
     return this;
   }
 

@@ -63,6 +63,8 @@ describe('Changes tab acceptance (functional plan 6.3)', () => {
       openDiff: () => undefined,
       openFile: () => undefined,
       createBranch: null,
+      colours: { colourOf: () => null, colourOfRemote: () => null },
+      pendingSwitch: { get: () => null, cancel: () => undefined, onChange: () => () => undefined },
     };
     panel = new ChangesPanel(container, host, { layout: 'flat', onLayoutChange: () => undefined, onCount: () => undefined });
   }

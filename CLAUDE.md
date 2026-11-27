@@ -4,7 +4,7 @@ A desktop-only Obsidian plugin that finds every git repository in a vault (vault
 
 ## Current milestone
 
-**M2 (Changes tab): done. Next: M3.** Update this line at the end of every milestone.
+**M3 (branches): done. Next: M4.** Update this line at the end of every milestone.
 
 ## How the build runs
 

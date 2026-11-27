@@ -9,7 +9,7 @@
 }
 
 .mgit-root {
-  /* Until branches have colours, every repository shows main's neutral colour. */
+  /* Main's neutral colour. A branch colour (--mgit-branch-colour on a dot) replaces it. */
   --mgit-main-colour: var(--text-faint);
 
   /* The tab labels hide when the sidebar is narrow (container query in sidebar/tabs.css). */

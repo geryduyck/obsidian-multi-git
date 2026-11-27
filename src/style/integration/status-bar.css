@@ -1,0 +1,14 @@
+/* Status bar item: the repository and the coloured branch of the open note */
+
+.mgit-status {
+  --mgit-main-colour: var(--text-faint);
+
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  cursor: pointer;
+}
+
+.mgit-status__branch {
+  color: var(--text-muted);
+}

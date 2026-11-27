@@ -16,7 +16,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M0 Scaffolding and gates | done |
 | M1 Environment, discovery, repo selection | done |
 | M2 Changes tab | done |
-| M3 Branches | not started |
+| M3 Branches | done |
 | M4 Sync | not started |
 | M5 Conflict resolution | not started |
 | M6 Merge into main | not started |
@@ -53,11 +53,21 @@ None yet.
 
 ## M2: Changes tab
 - Status: done
-- Commit: M2 commit on `main` (see `git log`)
+- Commit: 742dd49
 - Summary: StatusService (porcelain v2 parser), ChangesService (stage, unstage, discard, commit, all through OperationQueue), EditorFlush, refresh triggers, ChangesPanel (groups, list/tree, row and group actions), CommitBox (Cmd/Ctrl+Enter, stage-all-and-commit, on-main warning), ConfirmModal/BaseModal, DiffService and DiffView on MergeView.
 - Main files: src/core/services/{StatusService,ChangesService,DiffService}.ts, src/core/git/statusParser.ts, src/ui/sidebar/{ChangesPanel,CommitBox,FileRow}.ts, src/ui/views/DiffView.ts, src/ui/integration/{EditorFlush,refreshTriggers,openers}.ts
 - Tests: +235 (658 total), all gates green: yes (orchestrator run; discard path reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #12
 - Known issues: dropdown dirty dot for the selected repo counts untracked files while other repos use the `-uno` summary (inconsistent); binary diff shows only "Binary file changed" (image side-by-side from TP 4.3 not built); row actions show no spinner; files marked intent-to-add are skipped by discard.
+
+## M3: branches
+- Status: done
+- Commit: M3 commit on `main` (see `git log`)
+- Summary: BranchService (single for-each-ref read, create/switch/rename/delete with service-enforced protection), default branch detection, BranchColourService, ParkedChangesService (per-branch stash), SwitchFlow with injected guard, BranchesPanel, BranchChip popover, Create/Rename/Colour/SwitchGuard modals, status bar item, folder menu, commands, palette and main-branch settings.
+- Main files: src/core/services/{BranchService,ParkedChangesService,SwitchFlow,BranchColourService}.ts, src/core/git/{branchParser,stashParser}.ts, src/ui/sidebar/{BranchesPanel,BranchChip}.ts, src/ui/modals/*Branch*.ts, src/ui/integration/{StatusBarItem,folderMenu,BranchActions}.ts
+- Tests: +246 (904 total), all gates green: yes (orchestrator run; delete and rename force flags reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #13
+- Known issues: parked-restore conflict flow is M5 (until then only a notice plus the Conflicts group, switching away is blocked); parked changes of a deleted branch stay in the stash list with no UI; remote delete runs inside the repo queue (slow network blocks other operations up to 60 s); counting versus main runs one rev-list per branch (4 at a time) and the list is not windowed, so hundreds of branches may be slow; the dropdown dot for a never-selected repo is neutral until its branches are read.
 

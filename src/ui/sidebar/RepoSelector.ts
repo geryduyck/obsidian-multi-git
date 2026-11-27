@@ -35,6 +35,8 @@ export class RepoSelector {
     parent: HTMLElement,
     private readonly store: RepoStore,
     group: PopoverGroup,
+    /** The colour of a branch of a repository. Without it every dot shows main's neutral colour. */
+    private readonly colourOf: (repoId: string, branch: string | null) => string | null = () => null,
   ) {
     const id = `mgit-repo-list-${++selectorSequence}`;
     this.el = parent.createDiv({ cls: 'mgit-selector' });
@@ -84,6 +86,9 @@ export class RepoSelector {
         if (this.popover.isOpen) this.renderOptions();
       }),
       this.store.on('statusChanged', () => {
+        if (this.popover.isOpen) this.renderOptions();
+      }),
+      this.store.on('branchesChanged', () => {
         if (this.popover.isOpen) this.renderOptions();
       }),
     );
@@ -140,7 +145,7 @@ export class RepoSelector {
         cls: ['mgit-option', selected ? 'mgit-option--selected' : ''].filter(Boolean),
         attr: { type: 'button', role: 'option', 'aria-selected': String(selected), tabindex: '-1', 'data-repo-id': repo.id },
       });
-      createColourDot(option);
+      createColourDot(option, this.colourOf(repo.id, summary?.branch ?? null));
 
       const main = option.createDiv({ cls: 'mgit-option__main' });
       const top = main.createDiv({ cls: 'mgit-option__top' });

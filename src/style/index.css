@@ -19,10 +19,15 @@
 @import url("./sidebar/tabs.css");
 @import url("./sidebar/states.css");
 @import url("./sidebar/changes.css");
+@import url("./sidebar/branches.css");
 
 /* Dialogs and main-area views */
 @import url("./modals/confirm.css");
+@import url("./modals/branch.css");
 @import url("./views/diff.css");
+
+/* Obsidian integration */
+@import url("./integration/status-bar.css");
 
 /* Settings */
 @import url("./settings/status.css");

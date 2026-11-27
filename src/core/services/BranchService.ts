@@ -1,0 +1,425 @@
+import {
+  BRANCH_LIST_ARGS,
+  parseBranchRefs,
+  type ParsedLocalRef,
+  type ParsedRef,
+  type ParsedRemoteRef,
+  parseLeftRight,
+  parseRecentBranches,
+  RECENT_BRANCH_ARGS,
+} from '../git/branchParser';
+import type { GitCommandRunner } from '../git/GitRunner';
+import type { RepoStore } from '../repo/RepoStore';
+import type { BranchListing, BranchSnapshot, LocalBranch, RemoteBranch, RepoInfo } from '../repo/types';
+import type { BranchColourService } from './BranchColourService';
+import { type BranchNameProblem, findBranchNameProblem, InvalidBranchNameError } from './branchName';
+import type { ParkedChangesService } from './ParkedChangesService';
+
+/** Short names of the operations, shown while one runs. They live in the strings file and are passed in. */
+export interface BranchLabels {
+  create: string;
+  switch: string;
+  checkout: string;
+  rename: string;
+  delete: string;
+}
+
+export interface BranchServiceOptions {
+  store: RepoStore;
+  labels: BranchLabels;
+  /** Name of the remote ("origin"), a setting. */
+  getRemoteName: () => string;
+  /** The default branch the user chose for a repository, or undefined to detect it. */
+  getDefaultOverride: (repoId: string) => string | undefined;
+  /** Runs before the working tree is changed: the plugin saves the open notes there. */
+  beforeWorkingTreeChange?: (repo: RepoInfo) => Promise<void>;
+  parked: Pick<ParkedChangesService, 'listWith' | 'renameWith'>;
+  /** Keeps colours in step with the branches. Left out in tests that do not care. */
+  colours?: BranchColourService;
+}
+
+/** Where a new branch starts: at the commit HEAD is on, at a local branch, or at a branch of the remote. */
+export type StartPoint = { type: 'head' } | { type: 'local'; name: string } | { type: 'remote'; remote: string; name: string };
+
+/** Main (the default branch) and the branch you are on cannot be deleted, and main cannot be renamed. */
+export class BranchProtectedError extends Error {
+  constructor(
+    readonly reason: 'default' | 'current',
+    readonly branch: string,
+  ) {
+    super(reason === 'default' ? `${branch} is the main branch.` : `${branch} is the branch you are on.`);
+    this.name = 'BranchProtectedError';
+  }
+}
+
+/** The branch has commits that are not in main: deleting it needs the user's confirmation (`discardUnmerged`). */
+export class UnmergedBranchError extends Error {
+  constructor(
+    readonly branch: string,
+    /** Number of commits that are not in main. Null when that could not be counted. */
+    readonly count: number | null,
+  ) {
+    super(`${branch} has commits that are not in main.`);
+    this.name = 'UnmergedBranchError';
+  }
+}
+
+/** A name that cannot be handed to git safely (it would be read as an option). */
+export class UnusableBranchNameError extends Error {
+  constructor(readonly branch: string) {
+    super(`"${branch}" cannot be used as a branch name here.`);
+    this.name = 'UnusableBranchNameError';
+  }
+}
+
+/** What the confirmation dialog of "delete" needs to know. */
+export interface DeletePlan {
+  /** Commits on the branch that are not in the default branch. Null when that could not be counted. */
+  notInDefault: number | null;
+  /** True when the branch has parked changes (they stay parked in git's stash list). */
+  hasParked: boolean;
+  /** The branch with the same name on the remote, or null when there is none. */
+  remoteBranch: { remote: string; name: string } | null;
+  isDefault: boolean;
+  isCurrent: boolean;
+}
+
+export interface DeleteOptions {
+  /** The user confirmed that commits which are not in main are lost. */
+  discardUnmerged: boolean;
+  /** Also delete the branch on the remote (a separate, explicit choice). */
+  deleteRemote: boolean;
+}
+
+export interface DeleteResult {
+  /** True when the branch was deleted on the remote too. */
+  remoteDeleted: boolean;
+  /** The reason the remote branch was not deleted, when it was asked for. */
+  remoteError: string | null;
+}
+
+/** Counts of commits are asked per branch: this many at a time. */
+const COUNT_CONCURRENCY = 4;
+
+async function mapPool<T, R>(items: readonly T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let index = next++; index < items.length; index = next++) results[index] = await work(items[index] as T);
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+  return results;
+}
+
+function firstLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split('\n', 1)[0]?.trim() ?? '';
+}
+
+/**
+ * Branches (functional plan 7, technical plan 3.5): lists them with one `git for-each-ref` call, finds
+ * the default branch ("main"), creates, switches, renames and deletes. Everything that changes the
+ * repository runs through its operation queue and ends with a refresh of status and branches, also when
+ * it failed halfway. The rules of section 6 of the technical plan are enforced here, not only in the UI:
+ * main and the current branch are never deleted, and unmerged work is only deleted after confirmation.
+ */
+export class BranchService {
+  constructor(private readonly options: BranchServiceOptions) {}
+
+  // -- reading ---------------------------------------------------------------------------------
+
+  /**
+   * Reads everything the branch screens show: both lists, the default branch, ahead and behind compared with
+   * it, recent branches and parked changes. The default branch comes from the store's cache unless
+   * `recomputeDefault` is set (after a fetch, or when the setting changed) or the cached branch is gone.
+   */
+  async snapshot(repoId: string, options: { recomputeDefault?: boolean } = {}): Promise<BranchSnapshot> {
+    const { store } = this.options;
+    const context = store.context(repoId);
+    if (!context) throw new Error(`Unknown repository "${repoId}".`);
+    const { runner } = context;
+
+    const [refs, reflog, parked] = await Promise.all([
+      this.readRefs(runner),
+      this.quiet(runner, RECENT_BRANCH_ARGS),
+      this.options.parked.listWith(runner),
+    ]);
+
+    const cached = store.getState(repoId)?.defaultBranch ?? null;
+    const defaultBranch =
+      !options.recomputeDefault && cached !== null && this.exists(refs, cached) ? cached : await this.detectDefault(runner, repoId, refs);
+
+    const defaultRef = this.defaultRef(refs, defaultBranch);
+    const counts = await mapPool(refs.local, COUNT_CONCURRENCY, async (branch) => {
+      if (defaultRef === null || branch.name === defaultBranch) return null;
+      const output = await this.quiet(runner, ['rev-list', '--left-right', '--count', `${defaultRef}...refs/heads/${branch.name}`]);
+      return parseLeftRight(output);
+    });
+
+    const local: LocalBranch[] = refs.local.map((branch, index) => {
+      const count = counts[index] ?? null;
+      const gone = branch.track?.gone ?? false;
+      const tracked = branch.track !== null && !gone;
+      return {
+        name: branch.name,
+        sha: branch.sha,
+        upstream: branch.upstream,
+        ahead: tracked ? (branch.track?.ahead ?? 0) : null,
+        behind: tracked ? (branch.track?.behind ?? 0) : null,
+        upstreamGone: gone,
+        date: branch.date,
+        current: branch.current,
+        // `left` is only on main (this branch is behind), `right` only on this branch (it is ahead).
+        aheadOfDefault: count ? count.right : null,
+        behindDefault: count ? count.left : null,
+      };
+    });
+    const remote: RemoteBranch[] = refs.remote.map(({ remote: remoteName, name, sha, date }) => ({ remote: remoteName, name, sha, date }));
+
+    const names = new Set(local.map((branch) => branch.name));
+    const recent = parseRecentBranches(reflog).filter((name) => names.has(name));
+    const listing: BranchListing = { local, remote, recent };
+
+    this.options.colours?.sync(repoId, {
+      local: [...local].sort((a, b) => a.date - b.date || a.name.localeCompare(b.name)).map((branch) => branch.name),
+      remote: remote.map((branch) => branch.name),
+      defaultBranch,
+    });
+
+    return { listing, defaultBranch, parked };
+  }
+
+  /** Checks a name the way the create and rename dialogs need it: git's rules, and a name that is already taken. Null when it is fine. */
+  async validateName(repoId: string, rawName: string, options: { ignoring?: string } = {}): Promise<BranchNameProblem | null> {
+    const context = this.options.store.context(repoId);
+    if (!context) throw new Error(`Unknown repository "${repoId}".`);
+    return this.nameProblem(context.runner, rawName.trim(), options.ignoring);
+  }
+
+  /** What the "delete" confirmation needs to say, read fresh from git. */
+  async describeDelete(repoId: string, branch: string): Promise<DeletePlan> {
+    const context = this.options.store.context(repoId);
+    if (!context) throw new Error(`Unknown repository "${repoId}".`);
+    const { runner } = context;
+    const refs = await this.readRefs(runner);
+    const defaultBranch = await this.detectDefault(runner, repoId, refs);
+    const remoteName = this.options.getRemoteName();
+    const remoteBranch = refs.remote.find((ref) => ref.remote === remoteName && ref.name === branch) ?? null;
+    return {
+      notInDefault: await this.countNotInDefault(runner, refs, defaultBranch, branch),
+      hasParked: (await this.options.parked.listWith(runner)).some((entry) => entry.branch === branch),
+      remoteBranch: remoteBranch ? { remote: remoteBranch.remote, name: remoteBranch.name } : null,
+      isDefault: branch === defaultBranch,
+      isCurrent: refs.local.some((ref) => ref.name === branch && ref.current),
+    };
+  }
+
+  // -- changing --------------------------------------------------------------------------------
+
+  /**
+   * Creates a branch and switches to it. Uncommitted changes come along: git moves them to the new branch
+   * (nothing is parked). The new branch does not track its start point.
+   */
+  async create(repoId: string, rawName: string, start: StartPoint): Promise<{ name: string }> {
+    const name = rawName.trim();
+    return this.run(repoId, this.options.labels.create, async ({ runner, repo }) => {
+      await this.assertValidName(runner, name);
+      await this.options.beforeWorkingTreeChange?.(repo);
+      const args = ['switch', '--no-track', '-c', name];
+      // A repository without commits has nothing to start from: git renames its empty branch.
+      if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', 'HEAD'])) !== '') args.push(await this.resolveStart(runner, start));
+      await runner.raw(args);
+      return { name };
+    });
+  }
+
+  /** Switches to a local branch. Callers deal with uncommitted changes first (`SwitchFlow`). */
+  async switchTo(repoId: string, name: string): Promise<void> {
+    this.assertUsable(name);
+    await this.run(repoId, this.options.labels.switch, async ({ runner, repo }) => {
+      await this.options.beforeWorkingTreeChange?.(repo);
+      await runner.raw(['switch', '--no-guess', name]);
+    });
+  }
+
+  /**
+   * Checks out a branch of the remote: creates a local branch with the same name that tracks it and switches to
+   * it. When that local branch exists already, it is simply switched to.
+   */
+  async checkoutRemote(repoId: string, remote: string, name: string): Promise<void> {
+    this.assertUsable(name);
+    this.assertUsable(remote);
+    await this.run(repoId, this.options.labels.checkout, async ({ runner, repo }) => {
+      await this.options.beforeWorkingTreeChange?.(repo);
+      const refs = await this.readRefs(runner);
+      if (refs.local.some((ref) => ref.name === name)) await runner.raw(['switch', '--no-guess', name]);
+      else await runner.raw(['switch', '--track', '-c', name, `${remote}/${name}`]);
+    });
+  }
+
+  /**
+   * Renames a branch. The branch on the remote is not renamed (it keeps the old name until a new one is
+   * pushed), and parked changes and the colour of the branch move to the new name. Main cannot be renamed.
+   */
+  async rename(repoId: string, from: string, rawTo: string): Promise<{ name: string }> {
+    const to = rawTo.trim();
+    this.assertUsable(from);
+    return this.run(repoId, this.options.labels.rename, async ({ runner }) => {
+      const refs = await this.readRefs(runner);
+      if (from === (await this.detectDefault(runner, repoId, refs))) throw new BranchProtectedError('default', from);
+      if (from !== to) {
+        await this.assertValidName(runner, to, from);
+        // Where file names ignore capitals (macOS, Windows) git takes `intro` to `Intro` as a name that exists
+        // already. The check above has shown that no other branch has the new name, so moving over it is safe.
+        const onlyCapitals = from !== to && from.toLowerCase() === to.toLowerCase();
+        await runner.raw(['branch', onlyCapitals ? '-M' : '-m', from, to]);
+        await this.options.parked.renameWith(runner, from, to);
+        this.options.colours?.renameBranch(repoId, from, to);
+      }
+      return { name: to };
+    });
+  }
+
+  /**
+   * Deletes a local branch. Main and the current branch are refused. A branch with commits that are not in
+   * main is only deleted with `discardUnmerged`, otherwise `UnmergedBranchError` says how many commits would be
+   * lost. The branch on the remote is only deleted with `deleteRemote`.
+   */
+  async delete(repoId: string, branch: string, options: DeleteOptions): Promise<DeleteResult> {
+    this.assertUsable(branch);
+    return this.run(repoId, this.options.labels.delete, async ({ runner }) => {
+      const refs = await this.readRefs(runner);
+      const defaultBranch = await this.detectDefault(runner, repoId, refs);
+      if (branch === defaultBranch) throw new BranchProtectedError('default', branch);
+      if (refs.local.some((ref) => ref.name === branch && ref.current)) throw new BranchProtectedError('current', branch);
+
+      const notInDefault = await this.countNotInDefault(runner, refs, defaultBranch, branch);
+      if ((notInDefault === null || notInDefault > 0) && !options.discardUnmerged) throw new UnmergedBranchError(branch, notInDefault);
+
+      if (notInDefault === 0) {
+        try {
+          await runner.raw(['branch', '-d', branch]);
+        } catch {
+          // Git only checks the current branch, but everything on this branch is in main: nothing is lost.
+          await runner.raw(['branch', '-D', branch]);
+        }
+      } else {
+        await runner.raw(['branch', '-D', branch]);
+      }
+
+      const remoteName = this.options.getRemoteName();
+      if (!options.deleteRemote || !refs.remote.some((ref) => ref.remote === remoteName && ref.name === branch)) {
+        return { remoteDeleted: false, remoteError: null };
+      }
+      try {
+        await runner.raw(['push', remoteName, '--delete', branch]);
+        return { remoteDeleted: true, remoteError: null };
+      } catch (error) {
+        return { remoteDeleted: false, remoteError: firstLine(error) };
+      }
+    });
+  }
+
+  // -- internals -------------------------------------------------------------------------------
+
+  private async run<T>(repoId: string, label: string, work: (context: { runner: GitCommandRunner; repo: RepoInfo }) => Promise<T>): Promise<T> {
+    const { store } = this.options;
+    const context = store.context(repoId);
+    if (!context) throw new Error(`Unknown repository "${repoId}".`);
+    try {
+      return await context.queue.run(label, () => work({ runner: context.runner, repo: context.info }));
+    } finally {
+      // Also after a failure: the operation may have changed part of the repository.
+      await Promise.all([store.refreshStatus(repoId), store.refreshBranches(repoId)]);
+    }
+  }
+
+  private async readRefs(runner: GitCommandRunner): Promise<{ local: ParsedLocalRef[]; remote: ParsedRemoteRef[] }> {
+    const parsed: ParsedRef[] = parseBranchRefs(await runner.read(BRANCH_LIST_ARGS));
+    return {
+      local: parsed.filter((ref): ref is ParsedLocalRef => ref.kind === 'local'),
+      remote: parsed.filter((ref): ref is ParsedRemoteRef => ref.kind === 'remote'),
+    };
+  }
+
+  private exists(refs: { local: ParsedLocalRef[]; remote: ParsedRemoteRef[] }, name: string): boolean {
+    return refs.local.some((ref) => ref.name === name) || refs.remote.some((ref) => ref.name === name);
+  }
+
+  /**
+   * Finds the default branch (technical plan 3.5): the setting for this repository, then the branch the
+   * remote's HEAD points to, then a local `main`, a local `master`, and last the branch HEAD is on. A name that
+   * does not exist is skipped.
+   */
+  private async detectDefault(runner: GitCommandRunner, repoId: string, refs: { local: ParsedLocalRef[]; remote: ParsedRemoteRef[] }): Promise<string | null> {
+    const override = this.options.getDefaultOverride(repoId);
+    if (override !== undefined && override !== '' && this.exists(refs, override)) return override;
+
+    const remote = this.options.getRemoteName();
+    const head = await this.quiet(runner, ['symbolic-ref', '--short', '-q', `refs/remotes/${remote}/HEAD`]);
+    if (head.startsWith(`${remote}/`)) {
+      const name = head.slice(remote.length + 1);
+      if (name !== '' && this.exists(refs, name)) return name;
+    }
+
+    for (const name of ['main', 'master']) {
+      if (refs.local.some((ref) => ref.name === name)) return name;
+    }
+    const current = refs.local.find((ref) => ref.current)?.name ?? (await this.quiet(runner, ['symbolic-ref', '--short', '-q', 'HEAD']));
+    return current === '' ? null : current;
+  }
+
+  /** The ref to compare branches with: the local default branch, or the remote one when there is no local copy. */
+  private defaultRef(refs: { local: ParsedLocalRef[]; remote: ParsedRemoteRef[] }, defaultBranch: string | null): string | null {
+    if (defaultBranch === null) return null;
+    if (refs.local.some((ref) => ref.name === defaultBranch)) return `refs/heads/${defaultBranch}`;
+    const remoteName = this.options.getRemoteName();
+    return refs.remote.some((ref) => ref.remote === remoteName && ref.name === defaultBranch) ? `refs/remotes/${remoteName}/${defaultBranch}` : null;
+  }
+
+  private async countNotInDefault(
+    runner: GitCommandRunner,
+    refs: { local: ParsedLocalRef[]; remote: ParsedRemoteRef[] },
+    defaultBranch: string | null,
+    branch: string,
+  ): Promise<number | null> {
+    const defaultRef = this.defaultRef(refs, defaultBranch);
+    if (defaultRef === null) return null;
+    const output = await this.quiet(runner, ['rev-list', '--count', `${defaultRef}..refs/heads/${branch}`]);
+    return /^\d+$/.test(output) ? Number(output) : null;
+  }
+
+  private async resolveStart(runner: GitCommandRunner, start: StartPoint): Promise<string> {
+    if (start.type === 'head') return 'HEAD';
+    const ref = start.type === 'local' ? `refs/heads/${start.name}` : `refs/remotes/${start.remote}/${start.name}`;
+    if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', ref])) === '') throw new Error(`The branch "${start.name}" was not found.`);
+    return ref;
+  }
+
+  private async nameProblem(runner: GitCommandRunner, name: string, ignoring?: string): Promise<BranchNameProblem | null> {
+    const existing = (await this.readRefs(runner)).local.map((ref) => ref.name).filter((other) => other !== ignoring);
+    const problem = findBranchNameProblem(name, existing);
+    if (problem) return problem;
+    // Git has the last word: `@{-1}` and a few other forms pass the checks above but are not plain names.
+    const checked = await this.quiet(runner, ['check-ref-format', '--branch', name]);
+    return checked === name ? null : { code: 'invalid' };
+  }
+
+  private async assertValidName(runner: GitCommandRunner, name: string, ignoring?: string): Promise<void> {
+    const problem = await this.nameProblem(runner, name, ignoring);
+    if (problem) throw new InvalidBranchNameError(problem);
+  }
+
+  /** Names that start with a dash would be read as options by git. Branches created with git never have one. */
+  private assertUsable(name: string): void {
+    if (name === '' || name.startsWith('-')) throw new UnusableBranchNameError(name);
+  }
+
+  private async quiet(runner: GitCommandRunner, args: readonly string[]): Promise<string> {
+    try {
+      return (await runner.read(args)).trim();
+    } catch {
+      return '';
+    }
+  }
+}
