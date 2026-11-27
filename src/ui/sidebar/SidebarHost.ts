@@ -2,6 +2,7 @@ import type { TabId } from '../../constants';
 import type { RepoStore } from '../../core/repo/RepoStore';
 import type { RemoteBranch, RepoInfo } from '../../core/repo/types';
 import type { ChangesApi } from '../../core/services/ChangesService';
+import type { ConflictFileInfo } from '../../core/services/ConflictService';
 import type { DiffRequest } from '../../core/services/DiffService';
 import type { SyncActivity } from '../../core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
@@ -54,6 +55,26 @@ export interface SyncApi {
   onActivityChange(listener: () => void): () => void;
 }
 
+/**
+ * What the conflict banner can do (functional plan 10.1). The plugin implements it with the conflict service, the dialogs and
+ * the notices; tests supply a recorder. Every method that changes a file or the merge tells the user itself when it fails.
+ */
+export interface ConflictsApi {
+  /** The files that are in conflict, each with what kind of conflict it is. */
+  list(repoId: string): Promise<ConflictFileInfo[]>;
+  /** Opens the resolver for one file in the main area. */
+  open(repoId: string, path: string): void;
+  /** Settles a file with mine / with theirs. Resolves true when it worked. */
+  keepMine(repoId: string, path: string): Promise<boolean>;
+  useTheirs(repoId: string, path: string): Promise<boolean>;
+  /** The commit message a finished merge starts with. */
+  defaultMessage(repoId: string): Promise<string>;
+  /** Finishes the merge or the restore of parked changes. Resolves true when it is finished. */
+  finish(repoId: string, message: string): Promise<boolean>;
+  /** Asks for confirmation, then takes the merge or restore back. Resolves true when it was cancelled. */
+  cancel(repoId: string): Promise<boolean>;
+}
+
 /** The two settings the Changes tab asks about while it works. */
 export interface ChangesSettings {
   confirmDiscard: boolean;
@@ -100,6 +121,8 @@ export interface SidebarHost {
   readonly pendingSwitch: PendingSwitchApi;
   /** Fetch, pull, push and cancel. */
   readonly sync: SyncApi;
+  /** The conflict banner: settle a file, finish or cancel the merge. */
+  readonly conflicts: ConflictsApi;
   /** The name of the remote ("origin"), a setting. */
   getRemoteName(): string;
 }

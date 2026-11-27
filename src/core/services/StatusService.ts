@@ -25,6 +25,11 @@ export class StatusService {
     return headKey({ oid: oid === '' ? null : oid, head: branch === '' ? null : branch });
   }
 
+  /** True while a merge waits to be finished (`MERGE_HEAD` exists). A merge does not move HEAD, so a terminal merge only shows up here. */
+  async readMergeInProgress(): Promise<boolean> {
+    return (await this.quiet(['rev-parse', '-q', '--verify', 'MERGE_HEAD'])) !== '';
+  }
+
   /** Runs a command that prints nothing, with a failing exit code, when the answer is "no". Returns the trimmed output, or `''`. */
   private async quiet(args: readonly string[]): Promise<string> {
     try {

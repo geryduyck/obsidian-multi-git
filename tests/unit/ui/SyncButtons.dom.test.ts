@@ -179,6 +179,15 @@ describe('SyncButtons (functional plan 5 and 8)', () => {
     expect(state(2).disabled).toBe(false);
   });
 
+  it('while parked changes that came back wait to be finished, Pull is switched off even when every file is decided', async () => {
+    const { fake } = await mount({ status: tracking(0, 1) });
+    expect(state(1).disabled).toBe(false);
+
+    fake.store.setParkedRestore(ID, { branch: 'main', sha: 'abc', files: ['README.md'] });
+
+    expect(state(1)).toMatchObject({ disabled: true, title: 'Resolve the conflicts before you pull' });
+  });
+
   it('follows the selected repository: a repository without a remote switches the buttons off', async () => {
     const { fake } = await mount();
     expect(state(0).disabled).toBe(false);

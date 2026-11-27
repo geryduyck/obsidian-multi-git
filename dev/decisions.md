@@ -119,3 +119,10 @@ Entry format:
 - Why: makes "no progress for 60 s" mean what it says, and gives the user clear messages when offline.
 - Impact for the user: friendlier offline messages; renamed branches repoint their upstream on first push.
 
+## #15 (M5) Conflict flow choices beyond the plans
+- Plan said: Finish = `git commit --no-edit`; banner replaces tab content with tabs reachable; Cancel returns to the pre-merge state.
+- Problem: `--no-edit` keeps git's "# Conflicts:" lines in the commit message; cancelling a pull that had parked changes would leave them parked; a terminal merge that stops on conflicts does not move HEAD.
+- Chosen: Finish uses `git commit --no-edit --cleanup=strip`; added `onCancelled` beside `onFinished`, so cancelling a park-and-pull also restores the parked changes; switching and pulling stay blocked while a parked-changes restore waits (otherwise a second park would stack on the first); window focus also compares whether a merge is in progress; the banner replaces the Changes tab and the other tabs show a slim "Show conflicts" strip; `parseConflicts` returns null for unparseable text and each conflict segment carries its raw text for lossless round trips.
+- Why: clean commit messages, no lost parked changes, and terminal merges still show the banner.
+- Impact for the user: none beyond the intended behaviour.
+

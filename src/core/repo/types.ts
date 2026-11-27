@@ -1,3 +1,4 @@
+import type { MergeState } from '../conflicts/mergeContext';
 import type { GitErrorKind } from '../git/errors';
 
 /** A git repository found in the vault. */
@@ -149,8 +150,8 @@ export interface ParkedEntry {
 }
 
 /**
- * Set when restoring parked changes ended in a conflict. The stash stays in the list: the conflict
- * milestone finishes or cancels the restore from this state.
+ * Set when restoring parked changes ended in a conflict. The stash stays in the list until the user finishes
+ * the restore (the stash is dropped) or cancels it (the stash stays parked).
  */
 export interface ParkedRestoreState {
   branch: string;
@@ -185,8 +186,13 @@ export interface RepoState {
   parked: ParkedEntry[];
   /** Set while parked changes that came back with a conflict wait for a decision. Null otherwise. */
   parkedRestore: ParkedRestoreState | null;
-  /** True while a merge waits to be finished. Null until the status was read. The conflict milestone adds parked-change restores. */
+  /** True while a merge waits to be finished. Null until the status was read. */
   mergeInProgress: boolean | null;
+  /**
+   * The merge or restore that waits for the user's decisions: where it came from, what its sides are called and what
+   * happens once it is finished. Null when nothing waits. The conflict banner shows it.
+   */
+  mergeState: MergeState | null;
   /**
    * When the remote was last fetched (milliseconds since 1970): the modification time of `.git/FETCH_HEAD`, so a
    * fetch made in a terminal counts, or the time of the last fetch of this session when there is no `FETCH_HEAD`.
@@ -208,6 +214,7 @@ export function emptyRepoState(): RepoState {
     parked: [],
     parkedRestore: null,
     mergeInProgress: null,
+    mergeState: null,
     lastFetchedAt: null,
     busyLabel: null,
   };

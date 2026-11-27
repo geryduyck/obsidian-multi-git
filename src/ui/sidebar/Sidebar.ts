@@ -7,6 +7,7 @@ import { AheadBehind } from './AheadBehind';
 import { BranchChip } from './BranchChip';
 import { BranchesPanel } from './BranchesPanel';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
+import { ConflictBanner, ConflictStrip } from './ConflictBanner';
 import { RepoSelector } from './RepoSelector';
 import type { SidebarHost } from './SidebarHost';
 import { renderStateView } from './StateView';
@@ -30,6 +31,7 @@ export class Sidebar {
   private panels = new Map<TabId, HTMLElement>();
   private tabs: TabBar | null = null;
   private changesPanel: ChangesPanel | null = null;
+  private strip: ConflictStrip | null = null;
   /** How the Changes tab lists its files. Kept here so a rebuild of the sidebar does not reset it. */
   private changesLayout: ChangesLayout = 'flat';
   private visibility: IntersectionObserver | null = null;
@@ -77,6 +79,7 @@ export class Sidebar {
     this.panels = new Map();
     this.tabs = null;
     this.changesPanel = null;
+    this.strip = null;
     this.root.empty();
   }
 
@@ -104,8 +107,14 @@ export class Sidebar {
 
     const tabs = new TabBar(this.root, this.host.getActiveTab(), (tab) => {
       this.showPanel(tab);
+      this.strip?.setTab(tab);
       this.host.setActiveTab(tab);
     });
+    // While a merge waits, the other tabs carry a slim reminder; the banner itself lives in the Changes tab.
+    const strip = new ConflictStrip(this.root, this.host, tabs.activeTab, () => {
+      tabs.select('changes', true);
+    });
+    this.strip = strip;
     const panelArea = this.root.createDiv({ cls: 'mgit-panels' });
     for (const id of TAB_IDS) {
       const panel = panelArea.createDiv({
@@ -132,11 +141,23 @@ export class Sidebar {
     changesPanel?.addClass('mgit-panel--fill');
     this.changesPanel = changes;
 
+    // The banner takes the place of the Changes tab while a merge or a restore of parked changes waits for decisions.
+    const banner = changesPanel
+      ? new ConflictBanner(changesPanel, this.host, {
+          onActiveChange: (active) => {
+            if (changes) changes.el.hidden = active;
+            // A merge that just stopped: bring it to the user's eyes.
+            if (active) tabs.select('changes', false);
+          },
+        })
+      : null;
+
     const branchesElement = this.panels.get('branches');
     const branches = branchesElement ? new BranchesPanel(branchesElement, this.host) : null;
     branchesElement?.addClass('mgit-panel--fill');
 
-    this.parts.push(selector, branch, counters, sync, tabs);
+    this.parts.push(selector, branch, counters, sync, tabs, strip);
+    if (banner) this.parts.push(banner);
     if (changes) this.parts.push(changes);
     if (branches) this.parts.push(branches);
     this.parts.push(this.fillPlaceholders());

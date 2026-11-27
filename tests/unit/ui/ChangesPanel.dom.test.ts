@@ -129,18 +129,12 @@ describe('ChangesPanel (functional plan 6.1)', () => {
       expect(row?.querySelector('.mgit-file__main')?.getAttribute('title')).toBe('new/name.md\nRenamed from old/name.md');
     });
 
-    it('shows conflicted files in a group of their own with the letter U and no stage or discard buttons', async () => {
-      const { host } = await mount(`${header('main')}u UU N... 100644 100644 100644 100644 aaaa bbbb cccc notes/clash.md\n`);
+    it('leaves conflicted files to the conflict banner: they are in no group of the Changes tab, and cannot be staged or discarded from it', async () => {
+      await mount(`${header('main')}u UU N... 100644 100644 100644 100644 aaaa bbbb cccc notes/clash.md\n`);
 
-      const conflicts = group('Conflicts');
-      expect(conflicts?.querySelector('.mgit-badge')?.textContent).toBe('1');
-      const row = rows(conflicts)[0];
-      expect(row?.querySelector('.mgit-file__status')?.textContent).toBe('U');
-      expect(row?.querySelector('.mgit-file__status--conflict')).not.toBeNull();
-      expect(row?.querySelectorAll('.mgit-file__actions button')).toHaveLength(0);
-      expect(row?.querySelector('.mgit-file__main')?.getAttribute('title')).toBe('notes/clash.md\nBoth of you changed this file');
-      row?.querySelector<HTMLElement>('.mgit-file__main')?.click();
-      expect(host.opened).toEqual(['project:notes/clash.md']);
+      expect(group('Conflicts')).toBeUndefined();
+      expect(rowFor('notes/clash.md')).toBeUndefined();
+      expect(container.querySelectorAll('.mgit-file')).toHaveLength(0);
     });
 
     it('tells the user when the status could not be read', async () => {

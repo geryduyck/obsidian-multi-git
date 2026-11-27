@@ -1,4 +1,6 @@
 import { mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { GitRunner } from '../../src/core/git/GitRunner';
 import { RepoStore } from '../../src/core/repo/RepoStore';
@@ -6,6 +8,7 @@ import type { RepoInfo } from '../../src/core/repo/types';
 import { BranchColourService } from '../../src/core/services/BranchColourService';
 import { BranchService } from '../../src/core/services/BranchService';
 import { type ChangesLabels,ChangesService } from '../../src/core/services/ChangesService';
+import { ConflictService } from '../../src/core/services/ConflictService';
 import { DiffService } from '../../src/core/services/DiffService';
 import { ParkedChangesService } from '../../src/core/services/ParkedChangesService';
 import { SwitchFlow } from '../../src/core/services/SwitchFlow';
@@ -29,6 +32,10 @@ export interface ChangesFixture {
   branches: BranchService;
   parked: ParkedChangesService;
   switchFlow: SwitchFlow;
+  /** Settles conflicts. Its vault writes go straight to the file system and are recorded in `writes`. */
+  conflicts: ConflictService;
+  /** `<repoPath>` of every file the conflict service wrote (the vault writes of the plugin), in order. */
+  writes: string[];
   colours: BranchColourService;
   /** The colours the colour service stored, by branch name. */
   storedColours: Record<string, string>;
@@ -74,7 +81,7 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
   const storedColours: Record<string, string> = {};
   const colourChanges: string[] = [];
   // The branch service and the store need each other: the store reads branches through the service.
-  const services: { branches: BranchService | null } = { branches: null };
+  const services: { branches: BranchService | null; conflicts: ConflictService | null } = { branches: null, conflicts: null };
   const store = new RepoStore({
     checkGit: () => Promise.resolve(GIT_OK),
     discover: () => Promise.resolve({ status: 'ok', repos: [repo] }),
@@ -97,6 +104,7 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
       if (!services.branches) throw new Error('The branch service is not ready.');
       return services.branches.snapshot(id, loadOptions);
     },
+    detectMergeContext: (id, status) => (services.conflicts ? services.conflicts.detect(id, status) : Promise.resolve(null)),
   });
   await store.rescan();
 
@@ -132,6 +140,18 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
     colours,
   });
   services.branches = branches;
+  const writes: string[] = [];
+  const conflicts = new ConflictService({
+    store,
+    labels: { resolve: 'Resolving', finish: 'Finishing', cancel: 'Cancelling' },
+    parked,
+    writeText: async (info, repoPath, text) => {
+      writes.push(repoPath);
+      await writeFile(join(info.absPath, repoPath), text);
+    },
+    beforeWorkingTreeChange,
+  });
+  services.conflicts = conflicts;
   const switchFlow = new SwitchFlow({ store, branches, parked, beforeWorkingTreeChange });
 
   return {
@@ -143,6 +163,8 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
     branches,
     parked,
     switchFlow,
+    conflicts,
+    writes,
     colours,
     storedColours,
     overrides,

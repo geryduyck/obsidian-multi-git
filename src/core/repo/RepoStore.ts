@@ -1,5 +1,6 @@
 import { type EventArgs, TypedEmitter, type Unsubscribe } from '../../shared/emitter';
 import { Debouncer, type Scheduler, windowScheduler } from '../../shared/scheduler';
+import type { DetectedMerge, MergeContextRequest, MergeState } from '../conflicts/mergeContext';
 import type { DiscoveryResult } from '../discovery/RepoDiscovery';
 import { toGitError } from '../git/errors';
 import { readFetchHeadTime, readGitDir } from '../git/fetchHead';
@@ -62,6 +63,11 @@ export interface RepoStoreOptions {
    * `recomputeDefault` asks for the default branch to be detected again (after a fetch, or a changed setting).
    */
   loadBranches?: (repoId: string, options: { recomputeDefault: boolean }) => Promise<BranchSnapshot>;
+  /**
+   * Finds out where a merge that nobody announced comes from (a terminal merge, a restart while a merge waited): the
+   * conflict service reads `MERGE_HEAD`, the merge message and the parked changes. Without it such a merge is "external".
+   */
+  detectMergeContext?: (repoId: string, status: RepoStatus) => Promise<DetectedMerge | null>;
 }
 
 /** A short cache: opening the dropdown twice in a row does not run git twice. */
@@ -72,6 +78,11 @@ export const DEFAULT_STATUS_DEBOUNCE_MS = 500;
 
 /** Light summaries are read this many at a time. */
 const SUMMARY_CONCURRENCY = 4;
+
+/** The paths of all lists, each once, in the order they first appear. */
+function unionPaths(...lists: readonly (readonly string[])[]): string[] {
+  return [...new Set(lists.flat())];
+}
 
 /**
  * Owns the list of repositories, which one is selected and what is known about each (technical plan 3.8).
@@ -93,6 +104,8 @@ export class RepoStore {
   private readonly branchReads = new Map<string, { started: number; applied: number }>();
   /** The git folder of each repository (it never moves, so it is asked once). */
   private readonly gitDirs = new Map<string, string>();
+  /** Repositories whose merge context is being looked up. */
+  private readonly detecting = new Set<string>();
   private readonly now: () => number;
   private readonly summaryTtlMs: number;
   private readonly scheduler: Scheduler;
@@ -291,6 +304,7 @@ export class RepoStore {
       this.statusReads.delete(id);
       this.branchReads.delete(id);
       this.gitDirs.delete(id);
+      this.detecting.delete(id);
       this.statusDebouncers.get(id)?.cancelPending();
       this.statusDebouncers.delete(id);
       this.dropContext(id);
@@ -421,11 +435,129 @@ export class RepoStore {
     if (this.states.has(id)) this.emitter.emit('branchesChanged', id);
   }
 
-  /** Records that restoring parked changes ended in a conflict (or, with null, that it is over). */
+  /**
+   * Records that restoring parked changes ended in a conflict (or, with null, that it is over). The restore is a merge
+   * of its own: the merge state reads "restoring your parked changes" until it is finished or cancelled.
+   */
   setParkedRestore(id: string, restore: ParkedRestoreState | null): void {
     const state = this.states.get(id);
     if (!state || JSON.stringify(state.parkedRestore) === JSON.stringify(restore)) return;
     state.parkedRestore = restore;
+    if (restore) {
+      state.mergeState = {
+        context: 'parkedRestore',
+        mineLabel: restore.branch,
+        theirsLabel: restore.branch,
+        source: 'started',
+        files: unionPaths(state.mergeState?.files ?? [], restore.files),
+      };
+    } else if (state.mergeState?.context === 'parkedRestore') {
+      state.mergeState = null;
+    }
+    this.emitter.emit('mergeStateChanged', id);
+  }
+
+  // -- merge state -----------------------------------------------------------------------------
+
+  /** The merge or restore that waits for the user's decisions in a repository, or null. */
+  getMergeState(id: string): MergeState | null {
+    return this.states.get(id)?.mergeState ?? null;
+  }
+
+  /**
+   * A flow tells the store that its merge stopped on conflicts: where it came from, what the sides are called, and what
+   * to do once the user finished (or cancelled) it. Call it once the merge has stopped, not before it starts: a status
+   * read that finds nothing in progress forgets the merge state. With null the merge state is cleared.
+   */
+  setMergeContext(id: string, request: MergeContextRequest | null): void {
+    const state = this.states.get(id);
+    if (!state) return;
+    if (request === null) {
+      this.clearMergeState(id);
+      return;
+    }
+    const conflicted = state.status?.conflicted.map((file) => file.path) ?? [];
+    const next: MergeState = {
+      context: request.context,
+      mineLabel: request.mineLabel !== undefined ? request.mineLabel : (state.status?.branch.head ?? null),
+      theirsLabel: request.theirsLabel ?? null,
+      source: 'started',
+      files: unionPaths(state.mergeState?.files ?? [], conflicted),
+    };
+    if (request.onFinished) next.onFinished = request.onFinished;
+    if (request.onCancelled) next.onCancelled = request.onCancelled;
+    state.mergeState = next;
+    this.emitter.emit('mergeStateChanged', id);
+  }
+
+  /** Forgets the merge state (and the parked-changes restore, which is part of it) after a merge was finished or cancelled. */
+  clearMergeState(id: string): void {
+    const state = this.states.get(id);
+    if (!state || (state.mergeState === null && state.parkedRestore === null)) return;
+    state.mergeState = null;
+    state.parkedRestore = null;
+    this.emitter.emit('mergeStateChanged', id);
+  }
+
+  /**
+   * Keeps the merge state in line with a fresh status: forgets it when nothing waits any more, adds files that came
+   * into conflict, and makes up a generic state (then looks the real one up) for a merge nobody announced.
+   * Returns true when it changed.
+   */
+  private syncMergeState(id: string, state: RepoState, status: RepoStatus): boolean {
+    const conflicted = status.conflicted.map((file) => file.path);
+    const waiting = status.mergeInProgress || conflicted.length > 0 || state.parkedRestore !== null;
+    const current = state.mergeState;
+
+    if (!waiting) {
+      if (!current) return false;
+      state.mergeState = null;
+      return true;
+    }
+    if (current) {
+      const files = unionPaths(current.files, conflicted);
+      if (files.length === current.files.length) return false;
+      current.files = files;
+      return true;
+    }
+
+    state.mergeState = { context: 'external', mineLabel: status.branch.head, theirsLabel: null, source: 'detected', files: conflicted };
+    this.lookUpMergeContext(id);
+    return true;
+  }
+
+  private lookUpMergeContext(id: string): void {
+    const detect = this.options.detectMergeContext;
+    const status = this.states.get(id)?.status;
+    if (!detect || !status || this.detecting.has(id)) return;
+    this.detecting.add(id);
+    detect(id, status)
+      .then(
+        (found) => {
+          this.applyDetectedMerge(id, found);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        this.detecting.delete(id);
+      });
+  }
+
+  private applyDetectedMerge(id: string, found: DetectedMerge | null): void {
+    const state = this.states.get(id);
+    const status = state?.status;
+    if (!found || !state || !status || state.mergeState?.source === 'started') return;
+    const conflicted = status.conflicted.map((file) => file.path);
+    if (!(status.mergeInProgress || conflicted.length > 0 || state.parkedRestore !== null)) return;
+
+    if (found.parkedRestore) state.parkedRestore = found.parkedRestore;
+    state.mergeState = {
+      context: found.context,
+      mineLabel: found.mineLabel !== undefined ? found.mineLabel : status.branch.head,
+      theirsLabel: found.theirsLabel ?? null,
+      source: 'detected',
+      files: unionPaths(state.mergeState?.files ?? [], conflicted, found.parkedRestore?.files ?? []),
+    };
     this.emitter.emit('mergeStateChanged', id);
   }
 
@@ -488,8 +620,9 @@ export class RepoStore {
   }
 
   /**
-   * Compares what HEAD points to with what the last status saw and reads the status again when they
-   * differ: a commit or branch switch made outside Obsidian (technical plan 3.9). Returns whether it did.
+   * Compares what HEAD points to, and whether a merge waits, with what the last status saw and reads the status again when
+   * they differ: a commit, a branch switch or a merge started outside Obsidian (technical plan 3.9, functional plan 15; a
+   * merge that stops on conflicts does not move HEAD). Returns whether it did.
    */
   async refreshIfHeadChanged(id: string | null = this.selectedRepoId): Promise<boolean> {
     if (id === null) return false;
@@ -497,13 +630,15 @@ export class RepoStore {
     const context = this.context(id);
     if (!state || !context) return false;
 
+    const service = new StatusService(context.runner);
     let current: string;
+    let merging: boolean;
     try {
-      current = await new StatusService(context.runner).readHeadKey();
+      [current, merging] = await Promise.all([service.readHeadKey(), service.readMergeInProgress()]);
     } catch {
       return false;
     }
-    if (state.status && headKey(state.status.branch) === current) return false;
+    if (state.status && headKey(state.status.branch) === current && state.status.mergeInProgress === merging) return false;
     await this.refreshStatus(id);
     return true;
   }
@@ -524,7 +659,7 @@ export class RepoStore {
     const summary = summaryFromStatus(status);
     const changed =
       JSON.stringify(state.status) !== JSON.stringify(status) || JSON.stringify(state.summary) !== JSON.stringify(summary) || state.summaryError !== null;
-    const mergeChanged = state.mergeInProgress !== status.mergeInProgress;
+    let mergeChanged = state.mergeInProgress !== status.mergeInProgress;
     // A commit or a switch (also one made in a terminal) changes what the branch screens show.
     const headMoved = state.status !== null && headKey(state.status.branch) !== headKey(status.branch);
 
@@ -532,6 +667,7 @@ export class RepoStore {
     state.summary = summary;
     state.summaryError = null;
     state.mergeInProgress = status.mergeInProgress;
+    if (this.syncMergeState(id, state, status)) mergeChanged = true;
     this.summaryTimes.set(id, this.now());
     if (changed) this.emitter.emit('statusChanged', id);
     if (mergeChanged) this.emitter.emit('mergeStateChanged', id);

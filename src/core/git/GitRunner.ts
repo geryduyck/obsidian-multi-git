@@ -22,6 +22,11 @@ export interface GitCommandRunner {
   raw(args: readonly string[], options?: RawOptions): Promise<string>;
   /** Runs a command that only reads (git does not take optional locks, so a status never blocks a commit). */
   read(args: readonly string[]): Promise<string>;
+  /**
+   * The bytes of one object (`:2:path`, `HEAD:path`), unchanged. A string would damage a file that is not text, so
+   * previews of binary files use this. A runner that cannot do it leaves it out.
+   */
+  readBlob?(object: string): Promise<Uint8Array>;
 }
 
 /** Stops a git process that has been silent for this long. */
@@ -64,6 +69,17 @@ export class GitRunner implements GitCommandRunner {
 
   read(args: readonly string[]): Promise<string> {
     return this.run(args, true);
+  }
+
+  async readBlob(object: string): Promise<Uint8Array> {
+    const args = ['cat-file', 'blob', object];
+    try {
+      const output: unknown = await this.instance(true).binaryCatFile(['blob', object]);
+      if (output instanceof Uint8Array) return output;
+      throw new Error('git did not return the file as bytes.');
+    } catch (error) {
+      throw toGitError(error, args);
+    }
   }
 
   private async run(args: readonly string[], readOnly: boolean, options?: RawOptions): Promise<string> {

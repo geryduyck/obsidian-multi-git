@@ -80,7 +80,7 @@ export class SwitchFlow {
     await this.options.beforeWorkingTreeChange?.(repo);
     let status = await store.refreshStatus(repoId);
     if (!status) throw new Error('The status of the repository could not be read.');
-    if (status.conflicted.length > 0 || status.mergeInProgress) throw new SwitchBlockedError();
+    if (this.waitsForDecisions(repoId, status)) throw new SwitchBlockedError();
     if (target.type === 'local' && status.branch.head === targetName) return { status: 'unchanged' };
 
     let parkedFrom: string | null = null;
@@ -100,7 +100,7 @@ export class SwitchFlow {
       const fresh = await store.refreshStatus(repoId);
       if (!fresh) throw new Error('The status of the repository could not be read.');
       status = fresh;
-      if (status.conflicted.length > 0 || status.mergeInProgress) throw new SwitchBlockedError();
+      if (this.waitsForDecisions(repoId, status)) throw new SwitchBlockedError();
     }
 
     try {
@@ -114,6 +114,11 @@ export class SwitchFlow {
 
     const restore = await parked.restore(repoId, targetName);
     return { status: 'switched', branch: targetName, parkedFrom, restore };
+  }
+
+  /** A merge, a conflict or the restore of parked changes waits for the user: the branch must not change under it. */
+  private waitsForDecisions(repoId: string, status: RepoStatus): boolean {
+    return status.conflicted.length > 0 || status.mergeInProgress || this.options.store.getState(repoId)?.parkedRestore != null;
   }
 
   /** The name the parked changes of the current state are filed under. */

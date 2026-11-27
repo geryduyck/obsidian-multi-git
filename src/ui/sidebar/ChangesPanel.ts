@@ -1,7 +1,7 @@
 import { setIcon } from 'obsidian';
 
 import { countChangedFiles,isOnDefaultBranch } from '../../core/repo/status';
-import type { ConflictedFile, FileChange, RepoInfo, RepoState, RepoStatus } from '../../core/repo/types';
+import type { FileChange, RepoInfo, RepoState, RepoStatus } from '../../core/repo/types';
 import { EmptyCommitMessageError, NothingToCommitError } from '../../core/services/ChangesService';
 import { Collapsible } from '../../shared/Collapsible';
 import { IconButton } from '../../shared/IconButton';
@@ -200,7 +200,6 @@ export class ChangesPanel {
     } else if (countChangedFiles(status) === 0) {
       this.renderMessage(text.clean);
     } else {
-      if (status.conflicted.length > 0) this.renderConflicts(status.conflicted);
       this.renderGroup('staged', status.staged, status);
       this.renderGroup('unstaged', status.unstaged, status);
     }
@@ -209,42 +208,6 @@ export class ChangesPanel {
 
   private renderMessage(message: string): void {
     this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: message, attr: { role: 'status' } });
-  }
-
-  private renderConflicts(files: readonly ConflictedFile[]): void {
-    const group = new Collapsible(this.listsEl, {
-      title: text.conflicts,
-      hint: text.conflictsHint,
-      count: files.length,
-      expanded: !this.collapsedGroups.has('conflicts'),
-      cls: 'mgit-collapsible--conflicts',
-      onToggle: (expanded) => {
-        this.rememberGroup('conflicts', expanded);
-      },
-    });
-    group.toggleEl.setAttr('data-mgit-focus', 'group:conflicts');
-    const list = group.bodyEl.createDiv({ cls: 'mgit-file-list', attr: { role: 'list', 'aria-label': text.conflicts } });
-    const repo = this.host.store.selectedRepo;
-    for (const file of [...files].sort(byPath)) {
-      const { dir, name } = splitPath(file.path);
-      const open = (): void => {
-        if (repo) this.host.openFile(repo, file.path);
-      };
-      renderFileRow(list, {
-        key: `conflicts:${file.path}`,
-        path: file.path,
-        name,
-        dir: this.layout === 'flat' ? dir : '',
-        letter: 'U',
-        tone: 'conflict',
-        toneLabel: text.kinds.conflict,
-        tooltip: `${file.path}\n${text.conflictCodes[file.code]}`,
-        depth: 0,
-        openLabel: text.action(text.openFile, file.path),
-        actions: [],
-        onOpen: open,
-      });
-    }
   }
 
   private renderGroup(area: ChangeArea, files: readonly FileChange[], status: RepoStatus): void {

@@ -226,3 +226,8 @@
 .mgit-commit__button .mgit-dot {
   box-shadow: 0 0 0 2px var(--text-on-accent);
 }
+
+/* The conflict banner takes the place of the lists while a merge waits */
+.mgit-changes[hidden] {
+  display: none;
+}

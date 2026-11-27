@@ -194,7 +194,8 @@ export class SyncService {
       if (head.branch === null) throw new SyncBlockedError('detached');
 
       const before = await new StatusService(ctx.runner).read();
-      if (before.mergeInProgress || before.conflicted.length > 0) {
+      // A restore of parked changes that waits for the user counts too: its stash is still there.
+      if (before.mergeInProgress || before.conflicted.length > 0 || this.options.store.getState(repoId)?.parkedRestore != null) {
         return { status: 'conflict', files: before.conflicted.map((file) => file.path), alreadyPending: true };
       }
 

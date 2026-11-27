@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { type CancelResult, type ConflictService, ConflictsRemainError, type FinishResult } from '../../../src/core/services/ConflictService';
+import { ConflictActions } from '../../../src/ui/integration/ConflictActions';
+import type { ConfirmOptions, ConfirmResult } from '../../../src/ui/modals/ConfirmModal';
+import { createFakeStore, fakeRepo, type FakeStore } from '../../helpers/fakeStore';
+import { installObsidianDomHelpers } from '../../stubs/obsidian';
+
+describe('ConflictActions: the dialogs and notices around the conflict service', () => {
+  let fake: FakeStore;
+  let notices: string[];
+  let confirmations: ConfirmOptions[];
+  let answer: ConfirmResult;
+  let calls: string[];
+  let finishResult: FinishResult | Error;
+  let cancelResult: CancelResult | Error;
+  let actions: ConflictActions;
+
+  beforeEach(async () => {
+    installObsidianDomHelpers();
+    fake = createFakeStore([fakeRepo('project')]);
+    await fake.store.rescan();
+    await fake.store.refreshStatus('project');
+    notices = [];
+    confirmations = [];
+    answer = { confirmed: true, remember: false };
+    calls = [];
+    finishResult = { kind: 'merge', sha: 'abc1234', followUp: null, followUpError: null };
+    cancelResult = { kind: 'merge', followUp: null, followUpError: null };
+    const conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel'> = {
+      list: () => Promise.resolve([]),
+      resolveWhole: (id, path, side) => {
+        calls.push(`${side}:${id}:${path}`);
+        return side === 'theirs' && path === 'broken.md' ? Promise.reject(new Error('git said no\nmore detail')) : Promise.resolve();
+      },
+      defaultMessage: () => Promise.resolve('Merge'),
+      finish: (id, options) => {
+        calls.push(`finish:${id}:${options?.message ?? ''}`);
+        return finishResult instanceof Error ? Promise.reject(finishResult) : Promise.resolve(finishResult);
+      },
+      cancel: (id) => {
+        calls.push(`cancel:${id}`);
+        return cancelResult instanceof Error ? Promise.reject(cancelResult) : Promise.resolve(cancelResult);
+      },
+    };
+    actions = new ConflictActions({
+      store: fake.store,
+      conflicts,
+      notify: (message) => notices.push(message),
+      confirm: (options) => {
+        confirmations.push(options);
+        return Promise.resolve(answer);
+      },
+      openResolver: (id, path) => calls.push(`open:${id}:${path}`),
+    });
+  });
+
+  it('settles a file with mine or theirs and tells the user in plain words when it fails', async () => {
+    expect(await actions.keepMine('project', 'a.md')).toBe(true);
+    expect(await actions.useTheirs('project', 'a.md')).toBe(true);
+    expect(await actions.useTheirs('project', 'broken.md')).toBe(false);
+
+    expect(calls).toEqual(['mine:project:a.md', 'theirs:project:a.md', 'theirs:project:broken.md']);
+    expect(notices).toEqual(['Could not resolve the file. git said no']);
+  });
+
+  it('opens the resolver for a file', () => {
+    actions.open('project', 'notes/a.md');
+
+    expect(calls).toEqual(['open:project:notes/a.md']);
+  });
+
+  it('tells the user when a merge is finished, and what happened to the parked changes that came back afterwards', async () => {
+    await actions.finish('project', 'My message');
+    finishResult = { kind: 'merge', sha: 'abc1234', followUpError: null, followUp: { restore: { branch: 'main', result: { status: 'restored', withIndex: true } } } };
+    await actions.finish('project', '');
+    finishResult = { kind: 'merge', sha: 'abc1234', followUpError: null, followUp: { restore: { branch: 'main', result: { status: 'conflict', files: ['a.md'] } } } };
+    await actions.finish('project', '');
+    finishResult = { kind: 'merge', sha: 'abc1234', followUpError: null, followUp: { restore: { branch: 'main', result: { status: 'failed', message: 'It did not work' } } } };
+    await actions.finish('project', '');
+    finishResult = { kind: 'parkedRestore', branch: 'feature/intro' };
+    await actions.finish('project', '');
+
+    expect(calls[0]).toBe('finish:project:My message');
+    expect(notices).toEqual([
+      'The merge is finished (abc1234).',
+      'The merge is finished and your parked changes are back on main.',
+      'The merge is finished. Your parked changes on main clash with it: decide on the files that need it. Your parked changes are still parked.',
+      'The merge is finished, but your parked changes on main could not be brought back yet. They are still parked. It did not work',
+      'Your parked changes are back on feature/intro as normal changes.',
+    ]);
+  });
+
+  it('explains a finish that was refused, in plain words', async () => {
+    finishResult = new ConflictsRemainError(['a.md']);
+
+    expect(await actions.finish('project', '')).toBe(false);
+
+    expect(notices).toEqual(['Could not finish. Some files still need a decision.']);
+  });
+
+  it('asks before it cancels a merge, and lists the files that are affected', async () => {
+    fake.store.setMergeContext('project', { context: 'merge', theirsLabel: 'feature/intro' });
+    fake.status.set('project', `${'# branch.oid 1111111111111111111111111111111111111111\n# branch.head main\n'}u UU N... 100644 100644 100644 100644 a b c notes/a.md\n`);
+    await fake.store.refreshStatus('project');
+
+    answer = { confirmed: false, remember: false };
+    expect(await actions.cancel('project')).toBe(false);
+    expect(calls).toEqual([]);
+
+    answer = { confirmed: true, remember: false };
+    expect(await actions.cancel('project')).toBe(true);
+
+    expect(calls).toEqual(['cancel:project']);
+    expect(confirmations).toHaveLength(2);
+    expect(confirmations[0]).toMatchObject({
+      title: 'Cancel the merge?',
+      confirmLabel: 'Cancel merge',
+      cancelLabel: 'Keep merging',
+      destructive: true,
+      items: ['notes/a.md'],
+    });
+    expect(confirmations[0]?.message).toContain('Undo the merge and return to how things were before.');
+    expect(notices).toEqual(['The merge was cancelled. Everything is back as it was before.']);
+  });
+
+  it('cancelling the restore of parked changes keeps them parked and says so, with the new files that were removed again', async () => {
+    fake.store.setParkedRestore('project', { branch: 'feature/intro', sha: 'abc', files: ['a.md'] });
+    cancelResult = { kind: 'parkedRestore', branch: 'feature/intro', removed: [] };
+    await actions.cancel('project');
+    cancelResult = { kind: 'parkedRestore', branch: 'feature/intro', removed: ['new.md', 'folder/other.md'] };
+    await actions.cancel('project');
+
+    expect(confirmations[0]?.title).toBe('Cancel restoring your parked changes?');
+    expect(notices).toEqual([
+      'Cancelled. Your parked changes stay parked on feature/intro.',
+      'Cancelled. Your parked changes stay parked on feature/intro. 2 new files that came with them were removed again.',
+    ]);
+  });
+
+  it('mentions the parked changes that come back when a merge that parked them is cancelled', async () => {
+    fake.store.setMergeContext('project', { context: 'pull', theirsLabel: 'origin/main', onCancelled: () => Promise.resolve() });
+    cancelResult = { kind: 'merge', followUpError: null, followUp: { restore: { branch: 'main', result: { status: 'restored', withIndex: true } } } };
+
+    await actions.cancel('project');
+
+    expect(confirmations[0]?.message).toContain('The changes you had parked come back.');
+    expect(notices).toEqual(['The merge was cancelled and your parked changes are back on main.']);
+  });
+
+  it('tells the user when the cancel itself failed', async () => {
+    cancelResult = new Error('Entry not uptodate\nmore');
+
+    expect(await actions.cancel('project')).toBe(false);
+
+    expect(notices).toEqual(['Could not cancel. Entry not uptodate']);
+  });
+});

@@ -56,3 +56,14 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Pull conflict: the Conflicts group appears and Pull stays disabled until it is resolved.
 - Fetch, Pull and Push commands in the command palette. Ahead/behind tooltip shows "fetched N minutes ago", also after a fetch made in a terminal.
 
+### M5 (judge the wording as a non-technical user)
+
+- Pull conflict in the test vault: banner wording and progress, light and dark themes. The Changes tab shows the banner by itself; the other tabs show a slim strip with "Show conflicts".
+- Resolver: card columns (stacked below about 520 px), word highlighting, folding of long unchanged text, Edit text area, bulk buttons, "Save and mark resolved". An open note updates in the editor after a per-section save.
+- Open a conflicted note in the normal editor: notice with "Resolve with Multi Git".
+- Image conflict: both pictures show. Deleted on one side: "Keep the file" / "Delete the file".
+- Finish with an edited message. Cancel merge: the confirmation lists the files and the repo returns to how it was.
+- Parked-changes restore conflict: Finish (changes come back as normal changes), Cancel (new files removed, changes stay parked).
+- Merge started in a terminal: the banner appears after the window regains focus.
+- Cancel of a park-and-pull brings the parked changes back.
+

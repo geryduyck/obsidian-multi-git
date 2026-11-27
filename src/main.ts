@@ -1,14 +1,16 @@
 import { FileSystemAdapter, Notice, Plugin } from 'obsidian';
 
-import { COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_SIDEBAR } from './constants';
+import { COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_RESOLVER, VIEW_TYPE_SIDEBAR } from './constants';
 import { discoverRepos,type DiscoveryResult } from './core/discovery/RepoDiscovery';
 import { GitEnvironment } from './core/git/GitEnvironment';
 import { GitRunner } from './core/git/GitRunner';
+import { toVaultPath } from './core/paths';
 import { RepoStore } from './core/repo/RepoStore';
 import type { RepoInfo } from './core/repo/types';
 import { BranchColourService } from './core/services/BranchColourService';
 import { BranchService } from './core/services/BranchService';
 import { ChangesService } from './core/services/ChangesService';
+import { ConflictService } from './core/services/ConflictService';
 import { DiffService } from './core/services/DiffService';
 import { ParkedChangesService } from './core/services/ParkedChangesService';
 import { PullFlow } from './core/services/PullFlow';
@@ -20,9 +22,11 @@ import { SettingsTab } from './settings/SettingsTab';
 import { Debouncer } from './shared/scheduler';
 import { showNoticeWithActions } from './ui/integration/actionNotice';
 import { BranchActions, PendingSwitch } from './ui/integration/BranchActions';
+import { ConflictActions } from './ui/integration/ConflictActions';
+import { registerConflictNotice } from './ui/integration/conflictNotice';
 import { EditorFlush } from './ui/integration/EditorFlush';
 import { registerFolderMenu } from './ui/integration/folderMenu';
-import { openDiff, openRepoFile } from './ui/integration/openers';
+import { openDiff, openRepoFile, openResolver } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
 import { StatusBarItem } from './ui/integration/StatusBarItem';
 import { SyncActions } from './ui/integration/SyncActions';
@@ -32,6 +36,7 @@ import { orderBranches } from './ui/sidebar/branchList';
 import { MultiGitView } from './ui/sidebar/MultiGitView';
 import type { SidebarHost } from './ui/sidebar/SidebarHost';
 import { STRINGS } from './ui/strings';
+import { ConflictResolverView } from './ui/views/ConflictResolverView';
 import { DiffView } from './ui/views/DiffView';
 
 /** Settings that decide which repositories exist: changing one of them scans the vault again. */
@@ -59,6 +64,8 @@ export default class MultiGitPlugin extends Plugin {
   private branchActions!: BranchActions;
   private syncService!: SyncService;
   private syncActions!: SyncActions;
+  private conflictService!: ConflictService;
+  private conflictActions!: ConflictActions;
   private statusBar!: StatusBarItem;
 
   /** Resolves when the scan that starts with the workspace has finished. Handy for tests. */
@@ -87,6 +94,7 @@ export default class MultiGitPlugin extends Plugin {
       createRunner: (repo) => new GitRunner(repo.absPath, () => this.gitEnvironment.runnerConfig()),
       getInitialSelectedId: () => this.dataStore.data.lastSelectedRepoId,
       loadBranches: (repoId, options) => this.branchService.snapshot(repoId, { recomputeDefault: options.recomputeDefault }),
+      detectMergeContext: (repoId, status) => this.conflictService.detect(repoId, status),
     });
     this.register(() => {
       this.repoStore.destroy();
@@ -135,6 +143,25 @@ export default class MultiGitPlugin extends Plugin {
       beforeWorkingTreeChange,
       parked,
       colours: this.colours,
+    });
+    this.conflictService = new ConflictService({
+      store: this.repoStore,
+      labels: STRINGS.conflicts.busy,
+      parked,
+      // The resolved text is written through the vault, so Obsidian knows about the change and updates open notes.
+      writeText: (repo, repoPath, text) => this.app.vault.adapter.write(toVaultPath(repo, repoPath), text),
+      beforeWorkingTreeChange,
+    });
+    this.conflictActions = new ConflictActions({
+      store: this.repoStore,
+      conflicts: this.conflictService,
+      notify: (message) => {
+        new Notice(message);
+      },
+      confirm: (options) => new ConfirmModal(this.app, options).prompt(),
+      openResolver: (repoId, path) => {
+        void openResolver(this.app, repoId, path);
+      },
     });
     this.pendingSwitch = new PendingSwitch(this.repoStore);
     this.register(() => {
@@ -192,6 +219,20 @@ export default class MultiGitPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_SIDEBAR, (leaf) => new MultiGitView(leaf, this.createHost()));
     this.registerView(VIEW_TYPE_DIFF, (leaf) => new DiffView(leaf, { store: this.repoStore, diff: this.diffService }));
+    this.registerView(
+      VIEW_TYPE_RESOLVER,
+      (leaf) =>
+        new ConflictResolverView(leaf, {
+          store: this.repoStore,
+          conflicts: this.conflictService,
+          notify: (message) => {
+            new Notice(message);
+          },
+          openFile: (repoId, path) => {
+            void openResolver(this.app, repoId, path);
+          },
+        }),
+    );
 
     this.addRibbonIcon(ICON_SIDEBAR, STRINGS.commands.open, () => {
       void this.activateView();
@@ -290,6 +331,16 @@ export default class MultiGitPlugin extends Plugin {
       this.initialScan = this.rescan(false);
       // Registered now, not earlier: while Obsidian starts it reports every existing file as "created".
       registerRefreshTriggers(this, this.repoStore);
+      registerConflictNotice(this, {
+        store: this.repoStore,
+        conflicts: this.conflictService,
+        notifyWithActions: (message, actions) => {
+          showNoticeWithActions(message, actions);
+        },
+        open: (repoId, repoPath) => {
+          void openResolver(this.app, repoId, repoPath);
+        },
+      });
     });
   }
 
@@ -423,6 +474,7 @@ export default class MultiGitPlugin extends Plugin {
       colours: this.colours,
       pendingSwitch: this.pendingSwitch,
       sync: this.syncActions,
+      conflicts: this.conflictActions,
       getRemoteName: () => this.dataStore.settings.remoteName,
     };
   }

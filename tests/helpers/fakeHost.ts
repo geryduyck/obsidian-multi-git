@@ -1,9 +1,10 @@
 import type { RemoteBranch, RepoInfo } from '../../src/core/repo/types';
 import type { ChangesApi } from '../../src/core/services/ChangesService';
+import type { ConflictFileInfo } from '../../src/core/services/ConflictService';
 import type { DiffRequest } from '../../src/core/services/DiffService';
 import type { SyncActivity } from '../../src/core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../../src/ui/modals/ConfirmModal';
-import type { BranchActionsApi, BranchColoursApi, ChangesSettings, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
+import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
 
 /** The Changes-tab members of a `SidebarHost`, with everything recorded. Spread it into a host and use the recorders in assertions. */
 export interface FakeChangesHost {
@@ -21,6 +22,7 @@ export interface FakeChangesHost {
     | 'colours'
     | 'pendingSwitch'
     | 'sync'
+    | 'conflicts'
     | 'getRemoteName'
   >;
   /** Branch actions that were asked for, in call order: `switch:feature/x`, `create:project`, `delete:feature/x`, ... */
@@ -36,6 +38,10 @@ export interface FakeChangesHost {
   activityChanged(): void;
   /** `fetch:project`, `pull:project`, `push:project`, `cancel:project` in call order. */
   syncCalls: string[];
+  /** `open:project:a.md`, `keepMine:project:a.md`, `finish:project:message`, `cancel:project` in call order. */
+  conflictCalls: string[];
+  /** What the conflict list says (`conflicts.list`). Empty by default: every file is treated as "both modified". */
+  conflictFiles: ConflictFileInfo[];
   /** `stage:a.md`, `commit:message`, ... in call order. */
   calls: string[];
   settings: ChangesSettings;
@@ -57,6 +63,8 @@ export function createFakeChangesHost(): FakeChangesHost {
       for (const listener of [...activityListeners]) listener();
     },
     syncCalls: [],
+    conflictCalls: [],
+    conflictFiles: [],
     branchCalls: [],
     colours: {},
     pending: null,
@@ -174,8 +182,33 @@ export function createFakeChangesHost(): FakeChangesHost {
     },
   };
 
+  const conflicts: ConflictsApi = {
+    list: () => Promise.resolve(fake.conflictFiles),
+    open: (id, path) => {
+      fake.conflictCalls.push(`open:${id}:${path}`);
+    },
+    keepMine: (id, path) => {
+      fake.conflictCalls.push(`keepMine:${id}:${path}`);
+      return Promise.resolve(true);
+    },
+    useTheirs: (id, path) => {
+      fake.conflictCalls.push(`useTheirs:${id}:${path}`);
+      return Promise.resolve(true);
+    },
+    defaultMessage: () => Promise.resolve("Merge branch 'feature/intro'"),
+    finish: (id, message) => {
+      fake.conflictCalls.push(`finish:${id}:${message}`);
+      return Promise.resolve(true);
+    },
+    cancel: (id) => {
+      fake.conflictCalls.push(`cancel:${id}`);
+      return Promise.resolve(true);
+    },
+  };
+
   fake.members = {
     sync,
+    conflicts,
     branchActions,
     colours,
     pendingSwitch,

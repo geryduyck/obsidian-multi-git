@@ -7,6 +7,12 @@ export const VIEW_TYPE_SIDEBAR = 'multi-git-sidebar';
 /** View type of the side-by-side diff in the main area. Never rename after release. */
 export const VIEW_TYPE_DIFF = 'multi-git-diff';
 
+/** View type of the conflict resolver in the main area. Never rename after release. */
+export const VIEW_TYPE_RESOLVER = 'multi-git-resolver';
+
+/** Icon of the conflict resolver (lucide id). */
+export const ICON_RESOLVER = 'git-merge';
+
 /** Icon of the diff view (lucide id). */
 export const ICON_DIFF = 'git-compare';
 

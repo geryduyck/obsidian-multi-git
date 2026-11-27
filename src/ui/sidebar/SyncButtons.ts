@@ -138,7 +138,7 @@ export class SyncButtons {
     const status = state.status;
     if (action !== 'fetch' && status?.branch.detached) return text.detached;
     if (action === 'push' && status?.branch.noCommits) return text.noCommits;
-    if (action === 'pull' && status && (status.mergeInProgress || status.conflicted.length > 0)) return text.mergePending;
+    if (action === 'pull' && (state.parkedRestore !== null || (status && (status.mergeInProgress || status.conflicted.length > 0)))) return text.mergePending;
     return null;
   }
 

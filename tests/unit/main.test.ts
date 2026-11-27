@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import type { App } from 'obsidian';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { FULL_COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_SIDEBAR } from '../../src/constants';
+import { FULL_COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_RESOLVER, VIEW_TYPE_SIDEBAR } from '../../src/constants';
 import type { GitEnvironment } from '../../src/core/git/GitEnvironment';
 import MultiGitPlugin from '../../src/main';
 import { MultiGitView } from '../../src/ui/sidebar/MultiGitView';
@@ -53,10 +53,11 @@ describe('MultiGitPlugin smoke test', () => {
     ({ app, plugin, registered } = await createLoadedPlugin(vault));
   });
 
-  it('registers the sidebar view type and the diff view type', () => {
-    expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff']);
+  it('registers the sidebar view type, the diff view type and the conflict resolver view type', () => {
+    expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff', 'multi-git-resolver']);
     expect(VIEW_TYPE_SIDEBAR).toBe('multi-git-sidebar');
     expect(VIEW_TYPE_DIFF).toBe('multi-git-diff');
+    expect(VIEW_TYPE_RESOLVER).toBe('multi-git-resolver');
   });
 
   it('registers the Open, Rescan, Commit, New branch and Switch branch commands with stable ids', () => {
@@ -154,6 +155,7 @@ describe('MultiGitPlugin smoke test', () => {
     Notice.reset();
 
     second.app.commands.executeCommandById('multi-git:rescan');
+    await until(() => Notice.shown.length > 0);
     await settle();
 
     expect(Notice.shown).toEqual(['Found 1 repository.']);
@@ -172,6 +174,7 @@ describe('MultiGitPlugin smoke test', () => {
     Notice.reset();
 
     second.app.commands.executeCommandById('multi-git:rescan');
+    await until(() => Notice.shown.length > 0);
     await settle();
 
     expect(Notice.shown).toContain('The repository "b" was not found any more. Showing "a" instead.');
@@ -336,4 +339,10 @@ describe('MultiGitPlugin: branch features', () => {
 /** Lets the promise chain that a click or command handler started run to the end. */
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+/** Polls until `condition` holds (a rescan runs git and reads folders, which takes longer on a busy machine). */
+async function until(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!condition() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
 }

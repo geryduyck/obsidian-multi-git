@@ -18,7 +18,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M2 Changes tab | done |
 | M3 Branches | done |
 | M4 Sync | done |
-| M5 Conflict resolution | not started |
+| M5 Conflict resolution | done |
 | M6 Merge into main | not started |
 | M7 Reviews | not started |
 | M8 History graph | not started |
@@ -73,11 +73,21 @@ None yet.
 
 ## M4: sync
 - Status: done
-- Commit: M4 commit on `main` (see `git log`)
+- Commit: f2f2581
 - Summary: SyncService (fetch --prune, pull --no-rebase, push with upstream, never forced), PullFlow with the dirty guard (park, pull, restore), lastFetchedAt from FETCH_HEAD, ahead/behind counters with tooltip, enabled Fetch/Pull/Push buttons with spinner and Cancel after 60 s of silence, friendly error messages with "Show details", core.sshCommand honoured, GCM_INTERACTIVE=never, commands fetch/pull/push.
 - Main files: src/core/services/{SyncService,PullFlow}.ts, src/core/git/fetchHead.ts, src/ui/sidebar/{SyncButtons,AheadBehind}.ts, src/ui/integration/{SyncActions,syncErrors}.ts, src/ui/modals/ErrorDetailsModal.ts
 - Tests: +130 (1034 total), all gates green: yes (orchestrator run; push, pull and fetch call sites reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #14
 - Known issues: for M5, after a park-and-pull that ends in a conflict the parked changes stay parked and nothing restores them when the merge finishes; a user's `core.askPass` could still open a dialog (the 60 s silence limit ends it); a cancel during the merge step of `git pull` is untested; remote branch delete still runs inside the repo queue.
+
+## M5: conflict resolution
+- Status: done
+- Commit: M5 commit on `main` (see `git log`)
+- Summary: conflict marker parser and builder (pure), ConflictService (whole-file, delete choices, per-section save, binary versions, finish and cancel for merges and parked restores), merge context model with generated Mine/Theirs labels, ConflictBanner, ConflictResolverView (cards, word diff, bulk actions, Edit), "Resolve with Multi Git" notice, park-and-pull continuation (parked changes come back after Finish or Cancel), external (terminal) merges detected.
+- Main files: src/core/conflicts/*, src/core/services/ConflictService.ts, src/ui/sidebar/ConflictBanner.ts, src/ui/views/ConflictResolverView.ts, src/ui/integration/{ConflictActions,conflictNotice}.ts, src/ui/conflicts/mergeLabels.ts
+- Tests: +145 (1179 total), all gates green: yes (orchestrator run; cancel path and file removal reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #15
+- Known issues: for M6, a squash merge conflict has no MERGE_HEAD so `finish` cannot commit it (M6 needs its own finish path); merge state is in memory only (after a restart the context is re-detected, but the "restore parked changes after Finish" continuation is lost, the changes stay parked); cherry-pick or rebase conflicts started in a terminal show files in the banner but Finish and Cancel only handle merges and parked restores; markdown notes that document conflict markers inside a conflicted file are read as real sections; resolver decisions are not reloaded if the file changes elsewhere; bundle grew to about 580 KB (diff package); full test suite now takes about 100 s.
 

@@ -1,0 +1,290 @@
+/* Conflict resolver in the main area (functional plan 10.2 and 10.3) */
+
+.mgit-resolver-view.mgit-resolver-view {
+  padding: 0;
+}
+
+.mgit-resolver {
+  container-name: mgit-resolver;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mgit-resolver__header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  padding: var(--size-4-3) var(--size-4-4);
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mgit-resolver__heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-2);
+}
+
+.mgit-resolver__name {
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+
+.mgit-resolver__dir,
+.mgit-resolver__legend {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-resolver__context {
+  font-size: var(--font-ui-small);
+}
+
+.mgit-resolver__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+}
+
+.mgit-resolver__progress {
+  flex: 1 1 auto;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.mgit-resolver__toolbar button[hidden] {
+  display: none;
+}
+
+.mgit-resolver__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-height: 0;
+  padding: var(--size-4-4);
+  overflow-y: auto;
+}
+
+.mgit-resolver__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.mgit-resolver__message,
+.mgit-resolver__done {
+  padding: var(--size-4-4);
+  color: var(--text-muted);
+}
+
+.mgit-resolver__done {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+  color: var(--text-normal);
+}
+
+.mgit-resolver__explain {
+  margin: 0;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+/* Unchanged text: muted and read-only */
+
+.mgit-resolver__text {
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+}
+
+.mgit-resolver__lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mgit-resolver__lines[hidden] {
+  display: none;
+}
+
+.mgit-resolver__unchanged {
+  height: auto;
+  margin: var(--size-4-1) 0;
+  padding: var(--size-4-1) var(--size-4-2);
+  background: var(--background-secondary);
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+}
+
+.mgit-resolver__unchanged[hidden] {
+  display: none;
+}
+
+/* One conflict */
+
+.mgit-conflict-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.mgit-conflict-card--decided {
+  border-color: var(--color-green);
+}
+
+.mgit-conflict-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.mgit-conflict-card__title {
+  font-weight: var(--font-semibold);
+}
+
+.mgit-conflict-card__status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-card--decided .mgit-conflict-card__status {
+  color: var(--color-green);
+}
+
+.mgit-conflict-card__columns,
+.mgit-whole__columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-4-3);
+}
+
+.mgit-conflict-card__side,
+.mgit-whole__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  min-width: 0;
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  border: 2px solid transparent;
+  border-radius: var(--radius-s);
+}
+
+.mgit-conflict-card__side--chosen {
+  border-color: var(--color-green);
+}
+
+.mgit-conflict-card__heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+.mgit-conflict-card__name {
+  font-weight: var(--font-semibold);
+}
+
+.mgit-conflict-card__caption {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-card__text {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mgit-conflict-card__empty {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+/* Words that differ from the other side */
+
+.mgit-word--changed {
+  background: var(--background-modifier-error-hover);
+  border-radius: var(--radius-s);
+}
+
+.mgit-conflict-card__side--theirs .mgit-word--changed,
+.mgit-whole__side--theirs .mgit-word--changed {
+  background: var(--background-modifier-success);
+}
+
+.mgit-conflict-card__original {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-card__edit {
+  width: 100%;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+  resize: vertical;
+}
+
+.mgit-conflict-card__edit[hidden] {
+  display: none;
+}
+
+.mgit-conflict-card__actions,
+.mgit-whole__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+/* A file that is settled as a whole */
+
+.mgit-resolver__whole {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.mgit-whole__preview {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  min-height: 4em;
+  max-height: 24em;
+  overflow: auto;
+}
+
+.mgit-whole__image {
+  max-width: 100%;
+  max-height: 18em;
+  object-fit: contain;
+}
+
+.mgit-whole__size {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* A narrow pane: Mine above Theirs instead of side by side */
+@container mgit-resolver (max-width: 520px) {
+  .mgit-conflict-card__columns,
+  .mgit-whole__columns {
+    grid-template-columns: 1fr;
+  }
+}

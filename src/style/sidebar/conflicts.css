@@ -1,0 +1,240 @@
+/* Conflict banner (functional plan 10.1) and the reminder strip on the other tabs */
+
+.mgit-conflict-banner {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--size-4-3) var(--size-4-3) var(--size-4-4);
+}
+
+.mgit-conflict-banner[hidden] {
+  display: none;
+}
+
+.mgit-conflict-banner__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+}
+
+.mgit-conflict-banner__icon {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--color-orange);
+}
+
+.mgit-conflict-banner__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-ui-small);
+}
+
+.mgit-conflict-banner__title {
+  overflow-wrap: anywhere;
+}
+
+.mgit-conflict-banner__summary {
+  color: var(--text-muted);
+}
+
+.mgit-conflict-banner__progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-banner__progress[hidden],
+.mgit-conflict-banner__bar[hidden] {
+  display: none;
+}
+
+.mgit-conflict-banner__bar {
+  height: 4px;
+  background: var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.mgit-conflict-banner__bar-fill {
+  width: var(--mgit-progress, 0%);
+  height: 100%;
+  background: var(--color-green);
+}
+
+.mgit-conflict-banner__files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.mgit-conflict-banner__message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+
+.mgit-conflict-banner__message[hidden] {
+  display: none;
+}
+
+.mgit-conflict-banner__message-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-banner__message-input {
+  width: 100%;
+  min-height: 3.5em;
+  resize: vertical;
+  font-size: var(--font-ui-small);
+}
+
+.mgit-conflict-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+
+/* Switched off, but still focusable so the tooltip can say why */
+.mgit-button--disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Files */
+
+.mgit-conflict-file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.mgit-conflict-file--resolved {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.mgit-conflict-file__top {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.mgit-conflict-file__icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--color-orange);
+}
+
+.mgit-conflict-file--resolved .mgit-conflict-file__icon {
+  color: var(--color-green);
+}
+
+.mgit-conflict-file__name {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-conflict-file__open {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mgit-conflict-file__open:hover {
+  text-decoration: underline;
+}
+
+.mgit-conflict-file__open:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+}
+
+.mgit-conflict-file__dir {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+}
+
+.mgit-conflict-file__state {
+  flex: 0 0 auto;
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-file__note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-file__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.mgit-conflict-file__actions button {
+  height: auto;
+  padding: var(--size-4-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+/* The reminder on the other tabs */
+
+.mgit-conflict-strip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-conflict-strip[hidden] {
+  display: none;
+}
+
+.mgit-conflict-strip__icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--color-orange);
+}
+
+.mgit-conflict-strip__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mgit-conflict-strip__button {
+  flex: 0 0 auto;
+  height: auto;
+  padding: var(--size-4-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}

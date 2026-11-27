@@ -1,3 +1,4 @@
+import type { MergeContinuation } from '../conflicts/mergeContext';
 import type { RepoStore } from '../repo/RepoStore';
 import { countChangedFiles, hasChanges } from '../repo/status';
 import type { RepoStatus } from '../repo/types';
@@ -19,7 +20,8 @@ export interface PullUi {
  *
  *   upToDate / updated  done. `parkedFrom` names the branch whose changes were parked on the way, and `restore`
  *                       says what happened to them afterwards (null when nothing was parked).
- *   conflict            the merge needs the user's decision. Parked changes stay parked until the merge is done.
+ *   conflict            the merge needs the user's decision. Parked changes stay parked until the merge is done: the store is
+ *                       told, so finishing the merge brings them back (and cancelling it does too).
  *   cancelled           the user stopped git while it waited for the remote. Parked changes were put back.
  *   declined            the user chose Cancel in the dialog about uncommitted changes. Nothing happened.
  */
@@ -76,10 +78,28 @@ export class PullFlow {
       }
 
       // A merge in progress keeps the working tree as it is: the parked changes come back after the merge is done.
-      if (result.status === 'conflict') return { ...result, parkedFrom };
+      if (result.status === 'conflict') {
+        if (!result.alreadyPending) this.announceConflict(repoId, parkedFrom);
+        return { ...result, parkedFrom };
+      }
       const restore = parkedFrom === null ? null : await parked.restore(repoId, parkedFrom);
       return { status: result.status, parkedFrom, restore };
     }
+  }
+
+  /**
+   * Tells the store that the pull stopped on conflicts: where they come from, what the sides are called, and what happens
+   * when the user finishes or cancels the merge. Parked changes of this pull come back then, so the user's own work is
+   * where they left it (a conflict while bringing them back starts the restore flow).
+   */
+  private announceConflict(repoId: string, parkedFrom: string | null): void {
+    const { store, parked, getRemoteName } = this.options;
+    const status = store.getState(repoId)?.status;
+    const branch = status?.branch.head ?? null;
+    const upstream = status?.branch.upstream ?? (branch === null ? null : `${getRemoteName()}/${branch}`);
+    const bringBack: MergeContinuation | undefined =
+      parkedFrom === null ? undefined : async (id) => ({ restore: { branch: parkedFrom, result: await parked.restore(id, parkedFrom) } });
+    store.setMergeContext(repoId, { context: 'pull', mineLabel: branch, theirsLabel: upstream, onFinished: bringBack, onCancelled: bringBack });
   }
 
   /** Puts parked changes back after a pull that failed, so the user does not find the working tree emptied. */
