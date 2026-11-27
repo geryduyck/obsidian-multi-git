@@ -1,0 +1,8 @@
+/*
+ * CSS module order. scripts/build-css.mjs reads the @import lines below and concatenates the files,
+ * in this order, into the root styles.css. Add every new module here: unlisted files fail the build.
+ * All classes use the .mgit- prefix and Obsidian CSS variables only.
+ */
+
+/* Base */
+@import url("./base/view.css");

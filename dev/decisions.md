@@ -1,0 +1,93 @@
+# Multi Git: decisions and deviations
+
+Every deviation from the functional or technical plan is logged here, with the reason. Entries are numbered in the order they were taken.
+
+Entry format:
+
+```
+## #<k> (M<n>) <short title>
+- Plan said: <...>
+- Problem: <...>
+- Chosen: <...>
+- Why: <...>
+- Impact for the user: <...>
+```
+
+## Entries
+
+## #1 (M0) esbuild pinned to 0.28.1
+- Plan said: pin the current version of every dependency (`npm view`).
+- Problem: on this machine esbuild 0.28.2 and 0.27.7 take about 10 s to start on every invocation; 0.28.0 and 0.28.1 start in under 0.01 s.
+- Chosen: pin esbuild to 0.28.1.
+- Why: a 10 s start-up on every build, watch restart and test that builds would slow the whole project.
+- Impact for the user: none. Revisit when a newer esbuild no longer has the start-up cost.
+
+## #2 (M0) typescript 6.0.3, @types/node 22.x, vite pinned explicitly
+- Plan said: pin the current version of every dependency.
+- Problem: typescript-eslint 8.74.0 requires typescript below 6.1.0, so the latest typescript (7.0.2) cannot be used. `@types/node` must match the local Node 22. vitest 5 needs `vite` as a peer.
+- Chosen: typescript 6.0.3, `@types/node` 22.x, `vite` 8.4.0 pinned explicitly.
+- Why: keeps lint, typecheck and tests consistent with each other.
+- Impact for the user: none.
+
+## #3 (M0) Explicit list of build externals
+- Plan said: externals include `@codemirror/*` and `@lezer/*`.
+- Problem: a wildcard would also externalise `@codemirror/merge`, which the same plan says must be bundled (Obsidian does not ship it).
+- Chosen: an explicit list of the packages Obsidian provides (autocomplete, collab, commands, language, lint, search, state, view; lezer common, highlight, lr). `@codemirror/merge` is bundled and resolves state and view as externals.
+- Why: matches the intent of TP 1 and is covered by a build test.
+- Impact for the user: none.
+
+## #4 (M0) Safety check allows the exact flag `--no-rebase`
+- Plan said: `check:safety` fails when `src/` contains `rebase`.
+- Problem: `SyncService` must pass `--no-rebase` to `git pull` (TP 3.5, functional plan section 8 "never rebases").
+- Chosen: the exact token `--no-rebase` is allowed; every other occurrence of `rebase` still fails. Covered by tests.
+- Why: the safety rule exists to forbid rebasing, and `--no-rebase` is the opposite.
+- Impact for the user: none.
+
+## #5 (M0) manifest.json carries an `author` field and minAppVersion 1.14.4
+- Plan said: manifest as in TP 1, `minAppVersion` to be verified.
+- Problem: Obsidian requires an `author` field. The latest Obsidian typings available are 1.14.4.
+- Chosen: `author` is the git commit author name; `minAppVersion` is 1.14.4.
+- Why: the manifest validates against Obsidian's rules.
+- Impact for the user: change `author` in `manifest.json` if it should read differently.
+
+## #6 (M0) Settings tab uses the declarative definitions API
+- Plan said: `Setting` class in a settings tab (TP 1 UI row).
+- Problem: the lint rule `obsidianmd/settings-tab/no-deprecated-display` flags the classic `display()` method in the installed Obsidian typings.
+- Chosen: the settings tab implements `getSettingDefinitions()`. Later milestones that need richer controls (exclusions text area, git path with a "Test" button) use the declarative `control`/`action`/`render` items.
+- Why: lint must pass with zero warnings and the rule reflects current Obsidian guidance.
+- Impact for the user: none visible.
+
+## #7 (M0) Lint rule on the plugin name in command names is off for `src/`
+- Plan said: command "Open Multi Git".
+- Problem: the obsidianmd rule forbids the plugin name in command names, and the agreed name contains it.
+- Chosen: the rule is disabled for `src/` only.
+- Why: the functional plan fixes the command wording.
+- Impact for the user: none.
+
+## #8 (M0) npm override for minimatch inside eslint-plugin-n
+- Plan said: pin exact dependency versions.
+- Problem: a transitive `minimatch` inside `eslint-plugin-n` had a reported vulnerability, so `npm audit` was not clean.
+- Chosen: a nested `overrides` entry in `package.json` pins `minimatch` for `eslint-plugin-n` only.
+- Why: keeps `npm audit` at zero findings without changing any direct dependency.
+- Impact for the user: none (dev tooling only).
+
+## #9 (M0) Extra helper files beyond the plan
+- Plan said: the M0 file list in the development instructions.
+- Problem: sharing the isolated git environment between fixtures and the test-vault script, and the dev copy step, needed small shared modules.
+- Chosen: added `scripts/dev-copy.mjs`, `scripts/lib/isolated-git.mjs`, `tests/helpers/pluginManifest.ts` and `.npmrc` (`save-exact=true`).
+- Why: avoids duplicated isolation logic, which is the thing most likely to drift.
+- Impact for the user: none.
+
+## #10 (process, from M0) Lighter validation per milestone, dedicated verification at the end
+- Plan said: development-instructions sections 2 to 3: every milestone gets a fresh implementer, then a fresh independent verifier, with up to 3 fix rounds.
+- Problem: the product owner found the M0 run too slow and too expensive (M0 alone took about 37 minutes for the implementer and 20 for the verifier, then a 12-item hardening pass on minor findings). Tooling tests were also far beyond what the milestone needed (48 tests for the safety script alone).
+- Chosen (instruction from the product owner, applies to M1 onwards):
+  - One fresh implementer per milestone, with a lean brief: build the milestone, write the tests listed for it (focused, not exhaustive), run `npm run check`.
+  - The orchestrator runs `npm run check` itself and does a quick review (diff stat, skim the key files, confirm each acceptance criterion has a test by name). No per-milestone independent verifier.
+  - Fix rounds only when a gate fails or the quick review finds a real defect: at most 1 or 2 rounds. Minor findings are logged in `progress.md` under Known issues, not fixed immediately.
+  - Implementers update stale or affected earlier code as they go when a new milestone changes an interface.
+  - After M9, the final phase runs dedicated verification: the coverage-matrix verifier and a focused safety and git-flow verifier (conflicts, merge, reviews, parked changes), then fix rounds for what they find.
+  - Gold-plating of tooling (mutation-style tests of scripts, extra lint boundary work) is out unless a gate is actually unsafe.
+- Why: the product owner asked for lightweight validation per step and heavier testing once the app is complete.
+- Impact for the user: faster and cheaper build. Defects in earlier milestones may surface later, in the final phase, instead of straight after the milestone.
+

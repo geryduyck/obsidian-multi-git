@@ -4,7 +4,7 @@ A desktop-only Obsidian plugin that finds every git repository in a vault (vault
 
 ## Current milestone
 
-**M0 (scaffolding): not started.** Update this line at the end of every milestone.
+**M0 (scaffolding): done. Next: M1.** Update this line at the end of every milestone.
 
 ## How the build runs
 
@@ -25,7 +25,25 @@ The main session is the orchestrator. It builds M0 to M9 without stopping for co
 
 ## Commands
 
-To be filled in during M0 (`npm run dev`, `build`, `typecheck`, `lint`, `test`).
+All commands run from the repository root with npm and need Node 22.22.2 or later (the `engines` field of `package.json` is the source of truth). Dependencies are pinned to exact versions.
+
+| Command | What it does |
+|---|---|
+| `npm install` / `npm ci` | Install dependencies (`npm ci` for a clean, lockfile-exact install) |
+| `npm run dev` | Build `main.js` and `styles.css` in watch mode (inline sourcemap) and, when `MGIT_TEST_VAULT` points to a vault made by `scripts/make-test-vault.mjs` (it holds the `.mgit-test-vault` marker; the home folder, the filesystem root and the project folder are refused), copy `main.js`, `manifest.json` and `styles.css` into `$MGIT_TEST_VAULT/.obsidian/plugins/multi-git/` after every build. Otherwise it only builds and says why nothing is copied |
+| `npm run build` | Production build: `main.js` without sourcemap, `styles.css`, no copy |
+| `npm run typecheck` | `tsc --noEmit` over `src`, `tests` and `vitest.config.ts` |
+| `npm run lint` | ESLint with `--max-warnings=0` (typescript-eslint type-checked, `eslint-plugin-obsidianmd`, import sorting, `no-console`, and the layer boundaries: `src/core` imports no `ui`, `settings` or Obsidian values, `src/ui` does not import `core/git`) |
+| `npm test` | Vitest, once (`npm run test:watch` for watch mode). Node environment; a test file opts in to jsdom with `// @vitest-environment jsdom` |
+| `npm run check:safety` | `scripts/check-safety.mjs`: forbidden git operations (force pushes, hard resets, history rewriting, `git clean` on directories) and DOM or logging APIs in `src/`, em dashes, American spellings in `src/ui/strings.ts`, skipped, focused, deleted or renamed-away tests |
+| `npm run check` | All gates in order, stopping at the first failure: typecheck, lint, test, build, check:safety |
+| `node scripts/make-test-vault.mjs <dir>` | Create a manual-test vault at `<dir>` (three repositories, a nested repository, a ready-made pull conflict) with remotes and a colleague clone in `<dir>-remotes`. `<dir>` may start with `~/`. Refuses a non-empty `<dir>`, the home folder, the filesystem root, and a folder inside the project unless its name contains `test-vault`; `--force-recreate` rebuilds only a vault this script created |
+
+Notes:
+
+- Typical manual-test loop: `node scripts/make-test-vault.mjs ~/mgit-test-vault`, open that folder as a vault in Obsidian, then `MGIT_TEST_VAULT=~/mgit-test-vault npm run dev`.
+- Tests that need git use `tests/helpers/gitFixtures.ts` (isolated git config, temp folders, `createCollaboration()`); `obsidian` is aliased to `tests/stubs/obsidian.ts`.
+- `check:safety` scans `src/` as plain text, so the words it forbids (for example the history-rewriting verb and the force flags) must not appear in `src/` at all, not even in comments. The one exception is the flag `--no-rebase`.
 
 ## Conventions
 

@@ -1,0 +1,9 @@
+{
+  "id": "multi-git",
+  "name": "Multi Git",
+  "version": "0.1.0",
+  "minAppVersion": "1.14.4",
+  "description": "Manage multiple git repositories in one vault with a friendly sidebar.",
+  "author": "Gery Duyck",
+  "isDesktopOnly": true
+}
