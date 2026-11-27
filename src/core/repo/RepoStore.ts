@@ -486,6 +486,8 @@ export class RepoStore {
     };
     if (request.onFinished) next.onFinished = request.onFinished;
     if (request.onCancelled) next.onCancelled = request.onCancelled;
+    if (request.restoresParked !== undefined) next.restoresParked = request.restoresParked;
+    if (request.squash) next.squash = { message: request.squash.message, headKey: state.status ? headKey(state.status.branch) : '' };
     state.mergeState = next;
     this.emitter.emit('mergeStateChanged', id);
   }
@@ -506,8 +508,10 @@ export class RepoStore {
    */
   private syncMergeState(id: string, state: RepoState, status: RepoStatus): boolean {
     const conflicted = status.conflicted.map((file) => file.path);
-    const waiting = status.mergeInProgress || conflicted.length > 0 || state.parkedRestore !== null;
     const current = state.mergeState;
+    // A squash merge has no MERGE_HEAD: it waits for its commit until HEAD moves, also when every conflict is settled.
+    const squashWaiting = current?.squash !== undefined && (current.squash.headKey === '' || current.squash.headKey === headKey(status.branch));
+    const waiting = status.mergeInProgress || conflicted.length > 0 || state.parkedRestore !== null || squashWaiting;
 
     if (!waiting) {
       if (!current) return false;
@@ -557,6 +561,7 @@ export class RepoStore {
       theirsLabel: found.theirsLabel ?? null,
       source: 'detected',
       files: unionPaths(state.mergeState?.files ?? [], conflicted, found.parkedRestore?.files ?? []),
+      ...(found.squash ? { squash: { message: found.squash.message, headKey: headKey(status.branch) } } : {}),
     };
     this.emitter.emit('mergeStateChanged', id);
   }

@@ -1,5 +1,5 @@
 import type { RepoStore } from '../repo/RepoStore';
-import { countChangedFiles, hasChanges } from '../repo/status';
+import { countChangedFiles, hasChanges, waitsForDecisions } from '../repo/status';
 import type { RepoInfo, RepoStatus } from '../repo/types';
 import type { BranchService } from './BranchService';
 import { detachedParkKey, type ParkedChangesService, type RestoreResult } from './ParkedChangesService';
@@ -52,6 +52,17 @@ export class SwitchBlockedError extends Error {
   }
 }
 
+/** How a switch differs from the plain one. The merge flow switches to main and brings the parked changes back itself, later. */
+export interface SwitchRunOptions {
+  /** Bring back the parked changes of the branch you arrive on. Default true. */
+  restoreOnArrival?: boolean;
+  /**
+   * When you are on the target branch already, still ask about uncommitted changes (and park them if the user wants) instead of
+   * doing nothing. The outcome is then `switched` with `parkedFrom` set, or `unchanged` when there was nothing to ask about.
+   */
+  guardWhenAlreadyThere?: boolean;
+}
+
 export interface SwitchFlowOptions {
   store: RepoStore;
   branches: Pick<BranchService, 'switchTo' | 'checkoutRemote'>;
@@ -71,7 +82,7 @@ const MAX_GUARD_ROUNDS = 5;
 export class SwitchFlow {
   constructor(private readonly options: SwitchFlowOptions) {}
 
-  async run(repoId: string, target: SwitchTarget, ui: SwitchUi): Promise<SwitchOutcome> {
+  async run(repoId: string, target: SwitchTarget, ui: SwitchUi, runOptions: SwitchRunOptions = {}): Promise<SwitchOutcome> {
     const { store, branches, parked } = this.options;
     const repo = store.getRepo(repoId);
     if (!repo) throw new Error(`Unknown repository "${repoId}".`);
@@ -81,7 +92,8 @@ export class SwitchFlow {
     let status = await store.refreshStatus(repoId);
     if (!status) throw new Error('The status of the repository could not be read.');
     if (this.waitsForDecisions(repoId, status)) throw new SwitchBlockedError();
-    if (target.type === 'local' && status.branch.head === targetName) return { status: 'unchanged' };
+    const alreadyThere = target.type === 'local' && status.branch.head === targetName;
+    if (alreadyThere && runOptions.guardWhenAlreadyThere !== true) return { status: 'unchanged' };
 
     let parkedFrom: string | null = null;
     for (let round = 0; hasChanges(status); round++) {
@@ -103,6 +115,10 @@ export class SwitchFlow {
       if (this.waitsForDecisions(repoId, status)) throw new SwitchBlockedError();
     }
 
+    if (alreadyThere) {
+      return parkedFrom === null ? { status: 'unchanged' } : { status: 'switched', branch: targetName, parkedFrom, restore: { status: 'none' } };
+    }
+
     try {
       if (target.type === 'local') await branches.switchTo(repoId, targetName);
       else await branches.checkoutRemote(repoId, target.remote, targetName);
@@ -112,13 +128,13 @@ export class SwitchFlow {
       throw error;
     }
 
-    const restore = await parked.restore(repoId, targetName);
+    const restore: RestoreResult = runOptions.restoreOnArrival === false ? { status: 'none' } : await parked.restore(repoId, targetName);
     return { status: 'switched', branch: targetName, parkedFrom, restore };
   }
 
   /** A merge, a conflict or the restore of parked changes waits for the user: the branch must not change under it. */
   private waitsForDecisions(repoId: string, status: RepoStatus): boolean {
-    return status.conflicted.length > 0 || status.mergeInProgress || this.options.store.getState(repoId)?.parkedRestore != null;
+    return waitsForDecisions(status, this.options.store.getState(repoId));
   }
 
   /** The name the parked changes of the current state are filed under. */

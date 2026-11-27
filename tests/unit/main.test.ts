@@ -66,6 +66,7 @@ describe('MultiGitPlugin smoke test', () => {
     expect(FULL_COMMAND_ID.commit).toBe('multi-git:commit');
     expect(FULL_COMMAND_ID.newBranch).toBe('multi-git:new-branch');
     expect(FULL_COMMAND_ID.switchBranch).toBe('multi-git:switch-branch');
+    expect(FULL_COMMAND_ID.mergeIntoMain).toBe('multi-git:merge-into-main');
     expect(app.commands.commands.get('multi-git:open')?.name).toBe('Open Multi Git');
     expect(app.commands.commands.get('multi-git:rescan')?.name).toBe('Rescan repositories');
     expect(app.commands.commands.get('multi-git:commit')?.name).toBe('Commit');
@@ -74,9 +75,11 @@ describe('MultiGitPlugin smoke test', () => {
     expect(app.commands.commands.get('multi-git:fetch')?.name).toBe('Fetch');
     expect(app.commands.commands.get('multi-git:pull')?.name).toBe('Pull');
     expect(app.commands.commands.get('multi-git:push')?.name).toBe('Push');
+    expect(app.commands.commands.get('multi-git:merge-into-main')?.name).toBe('Merge current branch into main');
     expect([...app.commands.commands.keys()].sort()).toEqual([
       'multi-git:commit',
       'multi-git:fetch',
+      'multi-git:merge-into-main',
       'multi-git:new-branch',
       'multi-git:open',
       'multi-git:pull',

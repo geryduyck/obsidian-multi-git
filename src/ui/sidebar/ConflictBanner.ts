@@ -53,9 +53,10 @@ function snapshotOf(host: ConflictBannerHost, kinds: ReadonlyMap<string, Conflic
     labels: describeMerge(merge, status?.branch.head ?? null),
     files,
     remaining: unresolved.size,
-    mergeInProgress: status?.mergeInProgress === true,
+    // A squash merge has no MERGE_HEAD but waits for its commit message just the same.
+    mergeInProgress: status?.mergeInProgress === true || merge.squash !== undefined,
     busy: state.busyLabel !== null,
-    bringsBackParked: merge.onCancelled !== undefined,
+    bringsBackParked: merge.restoresParked ?? merge.onCancelled !== undefined,
   };
 }
 

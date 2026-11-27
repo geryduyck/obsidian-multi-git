@@ -171,17 +171,37 @@ describe('BranchChip (functional plan 5 and 15, technical plan 4.2)', () => {
       expect(popover().hidden).toBe(true);
     });
 
-    it('shows "Merge into main" and "Request review" switched off, with a tooltip, until they are built', async () => {
+    it('has "Merge into main" enabled for the branch you are on, and "Request review" switched off with a tooltip until it is built', async () => {
       const { host } = await mount();
       open();
 
-      for (const entry of actions().slice(1)) {
-        expect(entry.getAttribute('aria-disabled')).toBe('true');
-        expect(entry.getAttribute('title')).toBe('Not available yet');
-        entry.click();
-      }
-      expect(host.branchCalls).toEqual([]);
+      const [, merge, review] = actions();
+      expect(merge?.getAttribute('aria-disabled')).toBeNull();
+      expect(review?.getAttribute('aria-disabled')).toBe('true');
+      expect(review?.getAttribute('title')).toBe('Not available yet');
+      review?.click();
+      expect(host.mergeCalls).toEqual([]);
       expect(popover().hidden).toBe(false);
+
+      merge?.click();
+      expect(host.mergeCalls).toEqual(['merge:feature/intro']);
+      expect(popover().hidden).toBe(true);
+    });
+
+    it('switches "Merge into main" off on main, and on a detached HEAD, and says why', async () => {
+      await mount({ status: statusOutput('main'), branches: sampleSnapshot('main') });
+      open();
+      const onMain = actions()[1];
+      expect(onMain?.getAttribute('aria-disabled')).toBe('true');
+      expect(onMain?.getAttribute('title')).toBe('main is the main branch: there is nothing to merge it into');
+      chip?.destroy();
+
+      const detached = await mount({ status: '# branch.oid abc1234def5678abc1234def5678abc1234def56\n# branch.head (detached)\n' });
+      open();
+      expect(actions()[1]?.getAttribute('aria-disabled')).toBe('true');
+      expect(actions()[1]?.getAttribute('title')).toBe('You are not on a branch. Switch to the branch you want to merge first.');
+      actions()[1]?.click();
+      expect(detached.host.mergeCalls).toEqual([]);
     });
 
     it('names the real main branch in the merge entry', async () => {

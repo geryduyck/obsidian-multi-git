@@ -536,6 +536,18 @@ describe('ChangesPanel (functional plan 6.1)', () => {
       expect(banner.hidden).toBe(true);
     });
 
+    it('shows the merge that waits for this commit, with its own words', async () => {
+      const { host } = await mount(MIXED);
+      const banner = container.querySelector<HTMLElement>('.mgit-pending') as HTMLElement;
+
+      host.pending = { target: 'feature/intro', kind: 'merge' };
+      host.pendingChanged();
+
+      expect(banner.hidden).toBe(false);
+      expect(banner.textContent).toContain('After you commit, Multi Git merges feature/intro into the main branch.');
+      expect(banner.querySelector('button')?.textContent).toBe('Cancel the merge');
+    });
+
     it('does not warn in a repository without commits: the first commit has to go on main', async () => {
       await mount('# branch.oid (initial)\n# branch.head main\n? first.md\n');
 

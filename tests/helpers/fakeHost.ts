@@ -4,7 +4,7 @@ import type { ConflictFileInfo } from '../../src/core/services/ConflictService';
 import type { DiffRequest } from '../../src/core/services/DiffService';
 import type { SyncActivity } from '../../src/core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../../src/ui/modals/ConfirmModal';
-import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
+import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, MergeApi, PendingSwitchApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
 
 /** The Changes-tab members of a `SidebarHost`, with everything recorded. Spread it into a host and use the recorders in assertions. */
 export interface FakeChangesHost {
@@ -19,6 +19,7 @@ export interface FakeChangesHost {
     | 'openFile'
     | 'createBranch'
     | 'branchActions'
+    | 'merge'
     | 'colours'
     | 'pendingSwitch'
     | 'sync'
@@ -27,10 +28,12 @@ export interface FakeChangesHost {
   >;
   /** Branch actions that were asked for, in call order: `switch:feature/x`, `create:project`, `delete:feature/x`, ... */
   branchCalls: string[];
+  /** `merge:feature/x` for every merge into main that was asked for. */
+  mergeCalls: string[];
   /** Colours by branch name (`colourOf`). Branches without an entry have the neutral colour. */
   colours: Record<string, string>;
   /** The switch that waits for a commit, as the panel sees it. Set it and call `pendingChanged()`. */
-  pending: { target: string } | null;
+  pending: { target: string; kind?: 'switch' | 'pull' | 'merge' } | null;
   pendingChanged(): void;
   cancelled: string[];
   /** The network action that runs now, as the sync buttons see it. Set it and call `activityChanged()`. */
@@ -66,6 +69,7 @@ export function createFakeChangesHost(): FakeChangesHost {
     conflictCalls: [],
     conflictFiles: [],
     branchCalls: [],
+    mergeCalls: [],
     colours: {},
     pending: null,
     pendingChanged: () => {
@@ -140,6 +144,12 @@ export function createFakeChangesHost(): FakeChangesHost {
       return Promise.resolve();
     },
   };
+  const merge: MergeApi = {
+    mergeIntoMain: (_id, branch) => {
+      fake.mergeCalls.push(`merge:${branch}`);
+      return Promise.resolve();
+    },
+  };
   const colours: BranchColoursApi = {
     colourOf: (_id, branch) => (branch === null ? null : (fake.colours[branch] ?? null)),
     colourOfRemote: (_id, ref) => fake.colours[ref.slice(ref.indexOf('/') + 1)] ?? null,
@@ -210,6 +220,7 @@ export function createFakeChangesHost(): FakeChangesHost {
     sync,
     conflicts,
     branchActions,
+    merge,
     colours,
     pendingSwitch,
     getRemoteName: () => 'origin',

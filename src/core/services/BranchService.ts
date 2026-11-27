@@ -321,6 +321,20 @@ export class BranchService {
     });
   }
 
+  /**
+   * Deletes a branch on the remote (`git push <remote> --delete <name>`) and leaves local branches alone. For a branch that was
+   * merged from the remote and has no local copy. Main is refused. Throws when the remote says no; callers ask the user first.
+   */
+  async deleteRemote(repoId: string, remote: string, name: string): Promise<void> {
+    this.assertUsable(name);
+    this.assertUsable(remote);
+    await this.run(repoId, this.options.labels.delete, async ({ runner }) => {
+      const refs = await this.readRefs(runner);
+      if (name === (await this.detectDefault(runner, repoId, refs))) throw new BranchProtectedError('default', name);
+      await runner.raw(['push', remote, '--delete', name], { network: true });
+    });
+  }
+
   // -- internals -------------------------------------------------------------------------------
 
   private async run<T>(repoId: string, label: string, work: (context: { runner: GitCommandRunner; repo: RepoInfo }) => Promise<T>): Promise<T> {

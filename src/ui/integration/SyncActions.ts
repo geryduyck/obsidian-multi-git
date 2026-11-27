@@ -167,7 +167,8 @@ export class SyncActions implements SyncApi {
     else if (restore.status === 'failed') notify(notices.restoreFailed(branch, restore.message));
   }
 
-  private reportError(repoId: string, error: unknown): void {
+  /** Tells the user that a network action failed, in plain language, with "Pull" when someone else pushed first and "Show details". */
+  reportError(repoId: string, error: unknown): void {
     const { app, notifyWithActions } = this.deps;
     const description = describeSyncError(error, { remote: this.deps.getRemoteName() });
     const actions: NoticeAction[] = [];

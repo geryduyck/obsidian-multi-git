@@ -29,6 +29,18 @@ export function summaryFromStatus(status: RepoStatus): RepoSummary {
   };
 }
 
+/**
+ * True when a merge, a conflict, the restore of parked changes or a squash merge waits for the user's decisions. The branch must not
+ * change under it, and nothing else may start a merge. `state` is what the store knows (a squash merge has no `MERGE_HEAD`, so only
+ * its state in the store says that it waits for its commit).
+ */
+export function waitsForDecisions(
+  status: Pick<RepoStatus, 'conflicted' | 'mergeInProgress'>,
+  state: Pick<RepoState, 'parkedRestore' | 'mergeState'> | undefined,
+): boolean {
+  return status.conflicted.length > 0 || status.mergeInProgress || state?.parkedRestore != null || state?.mergeState?.squash !== undefined;
+}
+
 /** What HEAD points to, as one string: the commit and the branch. A change of either means "something happened outside". */
 export function headKey(branch: Pick<BranchInfo, 'oid' | 'head'>): string {
   return `${branch.oid ?? '(initial)'}|${branch.head ?? '(detached)'}`;

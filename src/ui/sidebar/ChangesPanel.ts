@@ -174,9 +174,15 @@ export class ChangesPanel {
     const id = this.host.store.selectedRepoId;
     const pending = id === null ? null : this.host.pendingSwitch.get(id);
     this.pendingEl.hidden = pending === null;
-    const pulling = pending?.kind === 'pull';
-    this.pendingText.setText(pending ? (pulling ? STRINGS.commitBox.pendingPull : STRINGS.commitBox.pendingSwitch(pending.target)) : '');
-    this.pendingCancel.setText(pulling ? STRINGS.commitBox.pendingPullCancel : STRINGS.commitBox.pendingSwitchCancel);
+    const kind = pending?.kind ?? 'switch';
+    const box = STRINGS.commitBox;
+    const words = {
+      switch: { text: pending ? box.pendingSwitch(pending.target) : '', cancel: box.pendingSwitchCancel },
+      pull: { text: box.pendingPull, cancel: box.pendingPullCancel },
+      merge: { text: pending ? box.pendingMerge(pending.target) : '', cancel: box.pendingMergeCancel },
+    }[kind];
+    this.pendingText.setText(pending ? words.text : '');
+    this.pendingCancel.setText(words.cancel);
   }
 
   private render(): void {

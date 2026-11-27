@@ -240,4 +240,41 @@ describe('SwitchFlow (functional plan 7.3)', () => {
     expect(outcome.status === 'switched' ? outcome.parkedFrom : '').toMatch(/^\(detached at [0-9a-f]{7}\)$/);
     expect(currentBranch(f)).toBe('other');
   });
+
+  describe('options of the merge flow', () => {
+    it('"restoreOnArrival: false" leaves the parked changes of the branch you arrive on parked', async () => {
+      const f = await setup();
+      f.git('branch', 'other');
+      f.write('main-wip.md', 'wip\n');
+      await f.switchFlow.run(f.repo.id, { type: 'local', name: 'other' }, fakeUi(['park']));
+
+      const outcome = await f.switchFlow.run(f.repo.id, { type: 'local', name: 'main' }, fakeUi([]), { restoreOnArrival: false });
+
+      expect(outcome).toEqual({ status: 'switched', branch: 'main', parkedFrom: null, restore: { status: 'none' } });
+      expect(read(f, 'main-wip.md')).toBeNull();
+      expect(stashCount(f)).toBe(1);
+    });
+
+    it('"guardWhenAlreadyThere" asks about unfinished changes on the branch you are on already, and parks them without switching', async () => {
+      const f = await setup();
+      f.write('wip.md', 'wip\n');
+      const ui = fakeUi(['park']);
+
+      const outcome = await f.switchFlow.run(f.repo.id, { type: 'local', name: 'main' }, ui, { guardWhenAlreadyThere: true });
+
+      expect(ui.guards).toEqual([{ repoId: f.repo.id, from: 'main', to: 'main', changeCount: 1 }]);
+      expect(outcome).toEqual({ status: 'switched', branch: 'main', parkedFrom: 'main', restore: { status: 'none' } });
+      expect(f.git('status', '--porcelain')).toBe('');
+      expect(stashCount(f)).toBe(1);
+    });
+
+    it('"guardWhenAlreadyThere" does nothing on a clean tree, and "Cancel" leaves the changes alone', async () => {
+      const f = await setup();
+      expect(await f.switchFlow.run(f.repo.id, { type: 'local', name: 'main' }, fakeUi([]), { guardWhenAlreadyThere: true })).toEqual({ status: 'unchanged' });
+
+      f.write('wip.md', 'wip\n');
+      expect(await f.switchFlow.run(f.repo.id, { type: 'local', name: 'main' }, fakeUi(['cancel']), { guardWhenAlreadyThere: true })).toEqual({ status: 'cancelled' });
+      expect(read(f, 'wip.md')).toBe('wip\n');
+    });
+  });
 });

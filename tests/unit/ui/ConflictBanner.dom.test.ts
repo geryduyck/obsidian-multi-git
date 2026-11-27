@@ -189,6 +189,23 @@ describe('ConflictBanner (functional plan 10.1)', () => {
     expect(activeChanges).toEqual([true, false]);
   });
 
+  it('a squash merge has no MERGE_HEAD, yet it shows the commit message, and the banner stays after every file is decided', async () => {
+    await show(['a.md'], { context: 'merge', theirsLabel: 'feature/intro', squash: { message: 'Squashed feature' } });
+
+    expect(fake.store.getState('project')?.mergeInProgress).toBe(false);
+    expect(container.querySelector('.mgit-conflict-banner__message')?.hasAttribute('hidden')).toBe(false);
+    expect(text('.mgit-conflict-banner__title')).toBe('Merging feature/intro into main.');
+
+    // The last file is settled: no conflict is left, no MERGE_HEAD exists, and still the merge waits for its commit.
+    fake.status.set('project', statusOutput('main'));
+    await fake.store.refreshStatus('project');
+    await settle();
+
+    expect(banner?.isActive).toBe(true);
+    expect(text('.mgit-conflict-banner__summary')).toBe('Every file is decided. Finish the merge to save the result.');
+    expect(available(button('Finish merge'))).toBe(true);
+  });
+
   it('follows the selected repository: no banner for a repository without a merge', async () => {
     await show(['a.md']);
     expect(banner?.isActive).toBe(true);

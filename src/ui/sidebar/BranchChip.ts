@@ -12,7 +12,7 @@ import { orderBranches } from './branchList';
 import type { SidebarHost } from './SidebarHost';
 
 /** What the chip needs from the host. */
-export type BranchChipHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions'>;
+export type BranchChipHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge'>;
 
 /** How many recent branches the popover lists. */
 const RECENT_LIMIT = 5;
@@ -22,7 +22,7 @@ let chipSequence = 0;
 /**
  * The branch of the selected repository, as a chip with the branch colour. It opens a popover (functional plan
  * 5, technical plan 4.2) with a search field, the recent branches, all branches, and the actions "New branch...",
- * "Merge into main" and "Request review" (the last two arrive in a later update and are shown switched off).
+ * "Merge into main" (for the branch you are on) and "Request review" (which arrives in a later update and is shown switched off).
  * A click on a branch switches to it. Keyboard: Down from the chip or the search field goes into the list;
  * Up, Down, Home and End move; Enter picks; Escape closes; typing in the list goes to the search field.
  */
@@ -233,7 +233,15 @@ export class BranchChip {
         void this.host.branchActions.createBranch(repoId);
       },
     });
-    add('merge', 'git-merge', text.menu.merge(main), { disabled: text.notAvailableYet });
+    // The chip stands for the branch you are on: that is the branch this entry merges.
+    const current = state.summary?.branch ?? null;
+    const mergeDisabled = current === null ? text.menu.mergeDetached : current === state.defaultBranch ? text.menu.mergeMain(main) : undefined;
+    add('merge', 'git-merge', text.menu.merge(main), {
+      disabled: mergeDisabled,
+      onClick: () => {
+        if (current !== null) void this.host.merge.mergeIntoMain(repoId, current);
+      },
+    });
     add('review', 'git-pull-request', text.menu.review, { disabled: text.notAvailableYet });
   }
 

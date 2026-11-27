@@ -13,6 +13,7 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
   let confirmations: ConfirmOptions[];
   let answer: ConfirmResult;
   let calls: string[];
+  let merges: string[];
   let finishResult: FinishResult | Error;
   let cancelResult: CancelResult | Error;
   let actions: ConflictActions;
@@ -26,6 +27,7 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
     confirmations = [];
     answer = { confirmed: true, remember: false };
     calls = [];
+    merges = [];
     finishResult = { kind: 'merge', sha: 'abc1234', followUp: null, followUpError: null };
     cancelResult = { kind: 'merge', followUp: null, followUpError: null };
     const conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel'> = {
@@ -53,6 +55,7 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
         return Promise.resolve(answer);
       },
       openResolver: (id, path) => calls.push(`open:${id}:${path}`),
+      reportMerge: (id, outcome) => merges.push(`${id}:${outcome.status}`),
     });
   });
 
@@ -147,6 +150,28 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
 
     expect(confirmations[0]?.message).toContain('The changes you had parked come back.');
     expect(notices).toEqual(['The merge was cancelled and your parked changes are back on main.']);
+  });
+
+  it('hands the end of a merge into main to its own report, instead of saying "The merge is finished"', async () => {
+    const outcome = { status: 'upToDate', main: 'main', source: { ref: 'feature/x', label: 'feature/x', kind: 'local' }, parkedFrom: null, restore: null } as const;
+    finishResult = { kind: 'merge', sha: 'abc1234', followUpError: null, followUp: { merge: outcome } };
+    cancelResult = { kind: 'merge', followUpError: null, followUp: { merge: { ...outcome, status: 'cancelled', stage: 'conflict' } } };
+
+    await actions.finish('project', '');
+    await actions.cancel('project');
+
+    expect(merges).toEqual(['project:upToDate', 'project:cancelled']);
+    expect(notices).toEqual([]);
+  });
+
+  it('does not promise parked changes when cancelling a merge that parked none, even though the flow goes on afterwards', async () => {
+    fake.store.setMergeContext('project', { context: 'merge', theirsLabel: 'feature/x', restoresParked: false, onCancelled: () => Promise.resolve() });
+    await actions.cancel('project');
+    fake.store.setMergeContext('project', { context: 'merge', theirsLabel: 'feature/x', restoresParked: true, onCancelled: () => Promise.resolve() });
+    await actions.cancel('project');
+
+    expect(confirmations[0]?.message).not.toContain('The changes you had parked come back.');
+    expect(confirmations[1]?.message).toContain('The changes you had parked come back.');
   });
 
   it('tells the user when the cancel itself failed', async () => {

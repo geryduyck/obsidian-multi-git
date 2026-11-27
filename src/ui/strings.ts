@@ -16,6 +16,7 @@ export const STRINGS = {
     fetch: 'Fetch',
     pull: 'Pull',
     push: 'Push',
+    mergeIntoMain: 'Merge current branch into main',
   },
   view: {
     title: 'Multi Git',
@@ -125,6 +126,92 @@ export const STRINGS = {
     park: 'Park changes and pull',
     parkHint: (): string => 'Put the changes aside, pull, and bring them back afterwards.',
     cancel: 'Cancel',
+  },
+  mergeGuard: {
+    title: 'Commit or park your changes first',
+    message: (count: number, from: string, to: string): string =>
+      `A merge into ${to} starts from a clean tree, but ${count === 1 ? '1 file has' : `${count} files have`} unfinished changes${from === '' ? '' : ` on ${from}`}. What should happen first?`,
+    commitFirst: 'Commit first',
+    commitFirstHint: 'Save these changes as a commit on the branch you are on. Then Multi Git merges.',
+    park: 'Park changes and merge',
+    parkHint: (from: string): string => (from === '' ? 'Put the changes aside.' : `Put the changes aside. They come back when you return to ${from}.`),
+    cancel: 'Cancel',
+  },
+  merge: {
+    /** Names of the operations, shown while one runs. */
+    busy: {
+      merge: 'Merging',
+      abort: 'Taking the merge back',
+    },
+    title: (branch: string, main: string): string => `Merge ${branch} into ${main}`,
+    summary: (commits: number, files: number, main: string): string =>
+      `${commits === 1 ? '1 commit' : `${commits} commits`} and ${files === 1 ? '1 changed file' : `${files} changed files`} will be brought into ${main}.`,
+    styleLabel: 'Merge style',
+    styleCommit: 'Merge commit',
+    styleCommitHint: 'Keeps the branch visible in the history.',
+    styleSquash: 'Squash into one commit',
+    styleSquashHint: 'Combines all the work of the branch into one new commit.',
+    messageLabel: 'Commit message',
+    messageHint: 'This text describes the new commit in the history. It starts from the commits of the branch.',
+    squashMessage: (branch: string, subjects: readonly string[]): string => {
+      const shown = subjects.slice(0, 30);
+      const lines = shown.map((subject) => `- ${subject}`);
+      if (subjects.length > shown.length) lines.push(`- and ${subjects.length - shown.length} more`);
+      return subjects.length === 1 ? (shown[0] ?? `Merge ${branch}`) : `Merge ${branch}\n\n${lines.join('\n')}`;
+    },
+    afterLabel: 'After merging',
+    push: (main: string): string => `Push ${main}`,
+    pushHint: (remote: string): string => `Send the result to the shared copy (${remote})`,
+    pushNoRemote: 'This repository has no remote, so there is nothing to push to.',
+    deleteBranch: 'Delete branch',
+    deleteBranchHint: 'Remove the branch from this computer. Its work is part of the main branch by then.',
+    deleteRemoteOnly: (remote: string): string => `Delete branch from the shared copy (${remote})`,
+    deleteRemoteOnlyHint: 'Remove the branch from the shared copy. Its work is part of the main branch by then.',
+    deleteRemoteToo: (remote: string): string => `Also delete it from the shared copy (${remote})`,
+    merge: 'Merge',
+    mergeHint: (branch: string, main: string): string => `Merge ${branch} into ${main}`,
+    cancel: 'Cancel',
+    pullFirst: {
+      title: (main: string): string => `Pull ${main} first?`,
+      message: (main: string, upstream: string, behind: number): string =>
+        `${main} is ${behind === 1 ? '1 commit' : `${behind} commits`} behind ${upstream}. Pulling first brings in the latest work of your colleagues, so that sending ${main} to the shared copy afterwards is accepted.`,
+      confirm: 'Pull first',
+      skip: 'Merge without pulling',
+    },
+    notices: {
+      merged: (branch: string, main: string): string => `${branch} merged into ${main}.`,
+      mergedNotPushed: (branch: string, main: string): string => `${branch} merged into ${main}, but ${main} was not sent to the shared copy yet. Nothing is lost: the merge is on this computer.`,
+      mergedPullNote: (main: string): string => `${main} was updated from the shared copy first.`,
+      pushedMain: (main: string, remote: string): string => `Pushed ${main} to ${remote}.`,
+      pushCancelled: 'Sending main was cancelled. The merge is on this computer.',
+      deleted: (branch: string): string => `Deleted ${branch}.`,
+      deletedRemote: (branch: string, remote: string): string => `Deleted ${branch} from ${remote}.`,
+      deletedBoth: (branch: string, remote: string): string => `Deleted ${branch} from this computer and from ${remote}.`,
+      deleteRemoteFailed: (branch: string, remote: string, detail: string): string => `Deleted ${branch} from this computer, but not from ${remote}. ${detail}`,
+      deleteFailed: (branch: string, detail: string): string => `${branch} was merged, but it could not be deleted. ${detail}`,
+      deleteKept: (branch: string): string => `${branch} was not deleted, because main has not reached the shared copy yet.`,
+      upToDate: (branch: string, main: string): string => `${branch} is already part of ${main}. There is nothing to merge.`,
+      nothingChanged: (branch: string, main: string): string => `Merging ${branch} changed nothing in ${main}, so no commit was made.`,
+      onMain: (main: string): string => `You are on ${main}. Switch to the branch you want to merge first.`,
+      sourceIsMain: (main: string): string => `${main} is the main branch: choose another branch to merge into it.`,
+      noMain: 'Multi Git could not find the main branch of this repository.',
+      sourceMissing: (branch: string): string => `The branch "${branch}" was not found any more.`,
+      waiting: 'Finish the merge or resolve the conflicts first, then merge.',
+      busy: 'A merge is already running.',
+      noRepository: 'Select a repository first.',
+      conflict: (branch: string, main: string): string =>
+        `Merging ${branch} into ${main} needs your decisions. The files show in the Changes tab. When you finish the merge, Multi Git carries on.`,
+      conflictPull: (main: string): string =>
+        `Pulling ${main} needs your decisions first. The files show in the Changes tab. When you finish, Multi Git carries on with the merge.`,
+      cancelledAtPull: (main: string): string => `Pulling ${main} was cancelled, so nothing was merged. You are on ${main}.`,
+      cancelledConflict: (branch: string, main: string): string => `The merge of ${branch} into ${main} was cancelled. ${main} is back as it was before.`,
+      parkedOther: (branch: string): string => `Your changes on ${branch} are parked. They come back when you switch to it.`,
+      failedSwitch: (detail: string): string => `Could not switch to the main branch, so nothing was merged. ${detail}`,
+      failedOnMain: (main: string, detail: string): string => `Nothing was merged and everything is as it was. You are now on ${main}. ${detail}`,
+      failedPull: (main: string, detail: string): string => `Could not pull ${main}, so nothing was merged. You are now on ${main}. ${detail}`,
+      clashes: 'Your files stand in the way. Commit or park your changes first.',
+      failed: (detail: string): string => `Could not merge. ${detail}`,
+    },
   },
   errorDetails: {
     title: 'Details',
@@ -242,6 +329,8 @@ export const STRINGS = {
     pendingSwitchCancel: 'Cancel the switch',
     pendingPull: 'After you commit, Multi Git pulls the latest changes.',
     pendingPullCancel: 'Cancel the pull',
+    pendingMerge: (branch: string): string => `After you commit, Multi Git merges ${branch} into the main branch.`,
+    pendingMergeCancel: 'Cancel the merge',
     stageAllConfirm: {
       title: 'Stage all and commit?',
       message: 'Nothing is staged yet. Multi Git will add all your changes, new files included, and commit them together.',
@@ -297,6 +386,8 @@ export const STRINGS = {
       deleteMain: 'The main branch cannot be deleted',
       deleteCurrent: 'You cannot delete the branch you are on',
       renameMain: 'The main branch cannot be renamed',
+      mergeMain: (main: string): string => `${main} is the main branch: there is nothing to merge it into`,
+      mergeDetached: 'You are not on a branch. Switch to the branch you want to merge first.',
     },
     chip: {
       listLabel: 'Branches',

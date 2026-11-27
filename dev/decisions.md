@@ -126,3 +126,10 @@ Entry format:
 - Why: clean commit messages, no lost parked changes, and terminal merges still show the banner.
 - Impact for the user: none beyond the intended behaviour.
 
+## #16 (M6) Merge flow choices beyond the plans
+- Plan said: switch to main (parked changes of main restored on arrival, M3), merge, push, delete; a squash merge finishes like any merge.
+- Problem: restoring main's parked changes first would make the merge run on staged changes (`git merge --no-ff` refuses them, and `reset --merge` on cancel would wipe them). A squash leaves no MERGE_HEAD. With a full remote ref git words the merge message as "Merge remote-tracking branch 'refs/remotes/origin/x'".
+- Chosen: main's parked changes come back after the merge (also after failure or cancel), so the merge always runs on a clean tree; squash conflicts have their own context (Finish = `git commit -m`, Cancel = `git reset --merge`, SQUASH_MSG detected for terminal squashes); merge commit text is passed with `-m`; the branch is not deleted when "Push main" was chosen but the push failed; an extra opt-in checkbox deletes the shared copy too; a squash that nets to nothing reports "already up to date".
+- Why: avoids refused merges and lost parked changes, and never throws away the only other copy of work.
+- Impact for the user: parked changes on main reappear at the end of the merge rather than at the start.
+

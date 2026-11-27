@@ -3,6 +3,7 @@ import { type Scheduler, windowScheduler } from '../../shared/scheduler';
 import { GitError } from '../git/errors';
 import type { GitCommandRunner } from '../git/GitRunner';
 import type { RepoStore } from '../repo/RepoStore';
+import { waitsForDecisions } from '../repo/status';
 import type { RepoInfo } from '../repo/types';
 import { StatusService } from './StatusService';
 
@@ -194,8 +195,8 @@ export class SyncService {
       if (head.branch === null) throw new SyncBlockedError('detached');
 
       const before = await new StatusService(ctx.runner).read();
-      // A restore of parked changes that waits for the user counts too: its stash is still there.
-      if (before.mergeInProgress || before.conflicted.length > 0 || this.options.store.getState(repoId)?.parkedRestore != null) {
+      // A restore of parked changes that waits for the user counts too: its stash is still there. So does a squash merge that waits for its commit.
+      if (waitsForDecisions(before, this.options.store.getState(repoId))) {
         return { status: 'conflict', files: before.conflicted.map((file) => file.path), alreadyPending: true };
       }
 

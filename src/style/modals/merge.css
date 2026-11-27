@@ -1,0 +1,54 @@
+/* Merge dialog: merge style, squash message and what happens afterwards */
+
+.mgit-merge__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-3);
+}
+
+.mgit-merge__heading {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.mgit-merge__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+  cursor: pointer;
+}
+
+.mgit-merge__option input {
+  margin-top: var(--size-2-2);
+}
+
+.mgit-merge__option--nested {
+  padding-left: var(--size-4-6);
+}
+
+.mgit-merge__option--off {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.mgit-merge__option-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+}
+
+.mgit-merge__hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-field[hidden] {
+  display: none;
+}
+
+.mgit-merge__message {
+  min-height: 8em;
+  resize: vertical;
+  font-family: var(--font-text);
+}

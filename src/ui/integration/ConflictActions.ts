@@ -7,6 +7,7 @@ import {
   type FinishResult,
   NothingWaitingError,
 } from '../../core/services/ConflictService';
+import type { MergeOutcome } from '../../core/services/MergeFlow';
 import { describeMerge } from '../conflicts/mergeLabels';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import type { ConflictsApi } from '../sidebar/SidebarHost';
@@ -21,6 +22,8 @@ export interface ConflictActionsDeps {
   confirm: (options: ConfirmOptions) => Promise<ConfirmResult>;
   /** Opens the resolver for one file in the main area. */
   openResolver: (repoId: string, path: string) => void;
+  /** Tells the user how a "merge into main" ended, when it went on (or was cancelled) after the conflicts. */
+  reportMerge?: (repoId: string, outcome: MergeOutcome) => void;
 }
 
 function firstLine(error: unknown): string {
@@ -57,7 +60,7 @@ export class ConflictActions implements ConflictsApi {
 
   async finish(repoId: string, message: string): Promise<boolean> {
     try {
-      this.reportFinish(await this.deps.conflicts.finish(repoId, { message }));
+      this.reportFinish(repoId, await this.deps.conflicts.finish(repoId, { message }));
       return true;
     } catch (error) {
       this.deps.notify(text.notices.finishFailed(this.describe(error)));
@@ -69,7 +72,7 @@ export class ConflictActions implements ConflictsApi {
     const { store, conflicts, notify, confirm } = this.deps;
     const state = store.getMergeState(repoId);
     const labels = describeMerge(state, store.getState(repoId)?.status?.branch.head ?? null);
-    const question = labels.cancelConfirm(state?.onCancelled !== undefined);
+    const question = labels.cancelConfirm(state?.restoresParked ?? state?.onCancelled !== undefined);
     const answer = await confirm({
       title: question.title,
       message: question.message,
@@ -81,7 +84,7 @@ export class ConflictActions implements ConflictsApi {
     if (!answer.confirmed) return false;
 
     try {
-      this.reportCancel(await conflicts.cancel(repoId));
+      this.reportCancel(repoId, await conflicts.cancel(repoId));
       return true;
     } catch (error) {
       notify(text.notices.cancelFailed(this.describe(error)));
@@ -108,10 +111,15 @@ export class ConflictActions implements ConflictsApi {
   }
 
   /** What happened when a merge was finished, including the parked changes that came back afterwards. */
-  private reportFinish(result: FinishResult): void {
+  private reportFinish(repoId: string, result: FinishResult): void {
     const { notify } = this.deps;
     if (result.kind === 'parkedRestore') {
       notify(text.notices.restoreFinished(result.branch));
+      return;
+    }
+    // A merge into main goes on by itself (push, delete): its own report says how it ended.
+    if (result.followUp?.merge && this.deps.reportMerge) {
+      this.deps.reportMerge(repoId, result.followUp.merge);
       return;
     }
     if (result.followUpError !== null) {
@@ -125,10 +133,14 @@ export class ConflictActions implements ConflictsApi {
     else notify(text.notices.finished(result.sha));
   }
 
-  private reportCancel(result: CancelResult): void {
+  private reportCancel(repoId: string, result: CancelResult): void {
     const { notify } = this.deps;
     if (result.kind === 'parkedRestore') {
       notify(result.removed.length > 0 ? text.notices.cancelledRestoreLeft(result.branch, result.removed.length) : text.notices.cancelledRestore(result.branch));
+      return;
+    }
+    if (result.followUp?.merge && this.deps.reportMerge) {
+      this.deps.reportMerge(repoId, result.followUp.merge);
       return;
     }
     const restore = result.followUp?.restore;

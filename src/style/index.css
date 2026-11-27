@@ -25,6 +25,7 @@
 /* Dialogs and main-area views */
 @import url("./modals/confirm.css");
 @import url("./modals/branch.css");
+@import url("./modals/merge.css");
 @import url("./modals/error-details.css");
 @import url("./views/diff.css");
 @import url("./views/resolver.css");

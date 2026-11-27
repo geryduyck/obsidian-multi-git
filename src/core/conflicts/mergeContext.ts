@@ -1,3 +1,4 @@
+import type { MergeOutcome } from '../services/MergeFlow';
 import type { RestoreResult } from '../services/ParkedChangesService';
 
 /**
@@ -35,6 +36,8 @@ export const SIDE_TABLE: Readonly<Record<MergeContext, { mine: SideKind; theirs:
 export interface MergeFollowUp {
   /** The parked changes of a branch were brought back (or tried to be) after the merge. */
   restore?: { branch: string; result: RestoreResult };
+  /** The "merge into main" flow went on after the conflicts were settled (or was cancelled): how it ended. */
+  merge?: MergeOutcome;
 }
 
 /** A step that runs once the merge was finished (or cancelled). Runs outside the repository's operation queue. */
@@ -51,6 +54,16 @@ export interface MergeContextRequest {
   onFinished?: MergeContinuation;
   /** Runs after "Cancel" took the merge back (for example: put the changes that were parked for the merge back). */
   onCancelled?: MergeContinuation;
+  /**
+   * Whether cancelling brings parked changes back, which the confirmation then says. Without it the answer is "yes" when
+   * `onCancelled` is given.
+   */
+  restoresParked?: boolean;
+  /**
+   * Set for a squash merge. Git leaves no `MERGE_HEAD` behind for it, so "Finish" cannot commit with `--no-edit`: it commits
+   * the staged result with this message instead (the banner lets the user edit it), and "Cancel" resets the merge.
+   */
+  squash?: { message: string };
 }
 
 /** What the store knows about the merge that waits for a decision in one repository. */
@@ -64,6 +77,12 @@ export interface MergeState {
   files: string[];
   onFinished?: MergeContinuation;
   onCancelled?: MergeContinuation;
+  restoresParked?: boolean;
+  /**
+   * A squash merge waits for its commit: the message to commit with, and where HEAD was when it stopped. The merge counts as
+   * waiting while HEAD stays there, also when every conflict is settled, because nothing else in the repository says so.
+   */
+  squash?: { message: string; headKey: string };
 }
 
 /** A merge found from the state of the repository, and for parked changes the restore it belongs to. */

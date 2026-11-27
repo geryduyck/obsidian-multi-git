@@ -11,7 +11,7 @@ import { describeUpstream, describeVersusMain, orderBranches } from './branchLis
 import type { SidebarHost } from './SidebarHost';
 
 /** What the Branches tab needs from the host. */
-export type BranchesPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'getRemoteName'>;
+export type BranchesPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'branchActions' | 'merge' | 'getRemoteName'>;
 
 const text = STRINGS.branches;
 
@@ -201,7 +201,12 @@ export class BranchesPanel {
         void actions.switchTo(repoId, branch.name);
       },
     });
-    item(text.menu.merge(main), 'git-merge', { disabled: text.notAvailableYet });
+    item(text.menu.merge(main), 'git-merge', {
+      disabled: isMain ? text.menu.mergeMain(main) : undefined,
+      onClick: () => {
+        void this.host.merge.mergeIntoMain(repoId, branch.name);
+      },
+    });
     item(text.menu.review, 'git-pull-request', { disabled: text.notAvailableYet });
     menu.addSeparator();
     item(text.menu.rename, 'pencil', {

@@ -2,7 +2,7 @@ import { lstat, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { decodeUtf8, looksBinary } from '../conflicts/bytes';
-import { type DetectedMerge, mergeCommitMessage, type MergeContinuation, type MergeFollowUp, mergeMessageBranch } from '../conflicts/mergeContext';
+import { type DetectedMerge, mergeCommitMessage, type MergeContinuation, type MergeFollowUp, mergeMessageBranch, type MergeState } from '../conflicts/mergeContext';
 import { conflictsOf, normaliseLineBreaks, parseConflicts, type Segment } from '../conflicts/parseConflicts';
 import { GitError } from '../git/errors';
 import { readGitDir } from '../git/fetchHead';
@@ -163,9 +163,10 @@ function errorText(error: unknown): string {
  *   whole file   `git checkout --ours|--theirs -- <path>` then `git add -- <path>`; a deleted side is `git rm -- <path>`
  *   sections     the text built from the user's decisions is written through the vault, then `git add -- <path>`
  *   finish       a merge: `git commit` (the message of `.git/MERGE_MSG` or the one the user edited);
+ *                a squash merge (no `MERGE_HEAD`): `git commit -m` with the squash message the user can edit;
  *                parked changes: unstage the resolved files and drop the parked changes
- *   cancel       a merge: `git merge --abort`; parked changes: `git reset --merge` and remove the new files they brought,
- *                the parked changes stay parked
+ *   cancel       a merge: `git merge --abort`; a squash merge: `git reset --merge` (git then forgets its squash message);
+ *                parked changes: `git reset --merge` and remove the new files they brought, the parked changes stay parked
  *
  * "Mine" is git's `--ours` and "theirs" is `--theirs`, in a merge and in a stash restore alike.
  */
@@ -226,6 +227,9 @@ export class ConflictService {
 
   /** The commit message a finished merge is prefilled with: the merge message of git without its comment lines. */
   async defaultMessage(repoId: string): Promise<string> {
+    // A squash merge brings its own message (the one from the merge dialog): git has no merge message for it.
+    const squash = this.options.store.getMergeState(repoId)?.squash;
+    if (squash) return squash.message;
     const context = this.requireContext(repoId);
     const gitDir = await readGitDir(context.runner, context.info.absPath);
     if (gitDir !== null) {
@@ -253,6 +257,11 @@ export class ConflictService {
 
     if (status.mergeInProgress) {
       return { context: 'external', mineLabel: head, theirsLabel: await this.mergeHeadName(context.info, runner) };
+    }
+    // A squash merge leaves no MERGE_HEAD, but git keeps its squash message while the merge waits for its commit.
+    if (status.conflicted.length > 0 && head !== null) {
+      const squash = await this.readSquashMessage(context.info, runner);
+      if (squash !== null) return { context: 'merge', mineLabel: head, theirsLabel: null, squash: { message: squash } };
     }
     if (status.conflicted.length > 0 && head !== null) {
       const entry = (await this.options.parked.listWith(runner)).find((parked) => parked.branch === head);
@@ -326,6 +335,8 @@ export class ConflictService {
       return { kind: 'parkedRestore', branch: restore.branch };
     }
 
+    if (merge?.squash) return this.finishSquash(repoId, merge, merge.squash.message, options.message);
+
     const sha = await this.run(repoId, this.options.labels.finish, async ({ runner, repo }) => {
       await this.options.beforeWorkingTreeChange?.(repo);
       const status = await new StatusService(runner).read();
@@ -369,6 +380,16 @@ export class ConflictService {
       return { kind: 'parkedRestore', branch: restore.branch, removed };
     }
 
+    if (merge?.squash) {
+      await this.run(repoId, this.options.labels.cancel, async ({ runner, repo }) => {
+        await this.options.beforeWorkingTreeChange?.(repo);
+        // The tree was clean before the squash started, so this brings it back; git forgets its squash message on the way.
+        await runner.raw(['reset', '--merge']);
+      });
+      store.clearMergeState(repoId);
+      return { kind: 'merge', ...(await this.followUp(repoId, merge.onCancelled)) };
+    }
+
     await this.run(repoId, this.options.labels.cancel, async ({ runner, repo }) => {
       await this.options.beforeWorkingTreeChange?.(repo);
       if (!(await new StatusService(runner).read()).mergeInProgress) throw new NothingWaitingError();
@@ -379,6 +400,47 @@ export class ConflictService {
   }
 
   // -- internals -------------------------------------------------------------------------------
+
+  /**
+   * Finishes a squash merge: the result is staged already (every file was settled one by one), so one commit with the message the
+   * user edited is all that is left. A squash that ended up changing nothing (every file settled in favour of main) makes no commit.
+   */
+  private async finishSquash(repoId: string, merge: MergeState, prepared: string, edited: string | undefined): Promise<FinishResult> {
+    const typed = edited?.trim() ?? '';
+    const message = typed !== '' ? typed : prepared.trim() !== '' ? prepared.trim() : `Merge ${merge.theirsLabel ?? 'branch'}`;
+
+    const sha = await this.run(repoId, this.options.labels.finish, async ({ runner, repo }) => {
+      await this.options.beforeWorkingTreeChange?.(repo);
+      const status = await new StatusService(runner).read();
+      if (status.conflicted.length > 0) throw new ConflictsRemainError(status.conflicted.map((file) => file.path));
+
+      if ((await runner.read(['diff', '--cached', '--name-only', '-z'])) === '') {
+        await runner.raw(['reset', '--merge']);
+        return '';
+      }
+      const args = ['commit', '--cleanup=whitespace', '-m', message];
+      const before = await this.quiet(runner, ['rev-parse', '-q', '--verify', 'HEAD']);
+      const output = await runner.raw(args);
+      const after = await this.quiet(runner, ['rev-parse', '-q', '--verify', 'HEAD']);
+      // A hook can refuse and only say so on stdout: that is not a commit.
+      if (after === '' || after === before) throw new GitError('unknown', output.trim() || 'git did not create the commit.', args);
+      return after.slice(0, 7);
+    });
+
+    this.options.store.clearMergeState(repoId);
+    return { kind: 'merge', sha, ...(await this.followUp(repoId, merge.onFinished)) };
+  }
+
+  /** The text of `.git/SQUASH_MSG` without git's comment lines, or null when there is none (no squash merge waits). */
+  private async readSquashMessage(repo: RepoInfo, runner: GitCommandRunner): Promise<string | null> {
+    const gitDir = await readGitDir(runner, repo.absPath);
+    if (gitDir === null) return null;
+    try {
+      return mergeCommitMessage(await readFile(join(gitDir, 'SQUASH_MSG'), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
 
   private requireContext(repoId: string): NonNullable<ReturnType<RepoStore['context']>> {
     const context = this.options.store.context(repoId);

@@ -12,6 +12,8 @@ import { BranchService } from './core/services/BranchService';
 import { ChangesService } from './core/services/ChangesService';
 import { ConflictService } from './core/services/ConflictService';
 import { DiffService } from './core/services/DiffService';
+import { MergeFlow } from './core/services/MergeFlow';
+import { MergeService } from './core/services/MergeService';
 import { ParkedChangesService } from './core/services/ParkedChangesService';
 import { PullFlow } from './core/services/PullFlow';
 import { SwitchFlow } from './core/services/SwitchFlow';
@@ -26,6 +28,7 @@ import { ConflictActions } from './ui/integration/ConflictActions';
 import { registerConflictNotice } from './ui/integration/conflictNotice';
 import { EditorFlush } from './ui/integration/EditorFlush';
 import { registerFolderMenu } from './ui/integration/folderMenu';
+import { MergeActions } from './ui/integration/MergeActions';
 import { openDiff, openRepoFile, openResolver } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
 import { StatusBarItem } from './ui/integration/StatusBarItem';
@@ -64,6 +67,7 @@ export default class MultiGitPlugin extends Plugin {
   private branchActions!: BranchActions;
   private syncService!: SyncService;
   private syncActions!: SyncActions;
+  private mergeActions!: MergeActions;
   private conflictService!: ConflictService;
   private conflictActions!: ConflictActions;
   private statusBar!: StatusBarItem;
@@ -162,16 +166,21 @@ export default class MultiGitPlugin extends Plugin {
       openResolver: (repoId, path) => {
         void openResolver(this.app, repoId, path);
       },
+      // The merge into main goes on by itself once its conflicts are settled: its own notices say how it ended.
+      reportMerge: (repoId, outcome) => {
+        this.mergeActions.report(repoId, outcome);
+      },
     });
     this.pendingSwitch = new PendingSwitch(this.repoStore);
     this.register(() => {
       this.pendingSwitch.destroy();
     });
+    const switchFlow = new SwitchFlow({ store: this.repoStore, branches: this.branchService, parked, beforeWorkingTreeChange });
     this.branchActions = new BranchActions({
       app: this.app,
       store: this.repoStore,
       branches: this.branchService,
-      switchFlow: new SwitchFlow({ store: this.repoStore, branches: this.branchService, parked, beforeWorkingTreeChange }),
+      switchFlow,
       colours: this.colours,
       pending: this.pendingSwitch,
       changes: this.changes,
@@ -211,6 +220,32 @@ export default class MultiGitPlugin extends Plugin {
       },
       notifyWithActions: (message, actions) => {
         showNoticeWithActions(message, actions);
+      },
+      focusCommitBox: () => this.focusCommitBox(),
+    });
+
+    this.mergeActions = new MergeActions({
+      app: this.app,
+      store: this.repoStore,
+      flow: new MergeFlow({
+        store: this.repoStore,
+        merge: new MergeService({ store: this.repoStore, labels: STRINGS.merge.busy, beforeWorkingTreeChange }),
+        switchFlow,
+        sync: this.syncService,
+        branches: this.branchService,
+        parked,
+        getRemoteName: () => this.dataStore.settings.remoteName,
+        beforeWorkingTreeChange,
+      }),
+      pending: this.pendingSwitch,
+      changes: this.changes,
+      getRemoteName: () => this.dataStore.settings.remoteName,
+      notify: (message) => {
+        new Notice(message);
+      },
+      confirm: (options) => new ConfirmModal(this.app, options).prompt(),
+      reportSyncError: (repoId, error) => {
+        this.syncActions.reportError(repoId, error);
       },
       focusCommitBox: () => this.focusCommitBox(),
     });
@@ -294,6 +329,14 @@ export default class MultiGitPlugin extends Plugin {
       name: STRINGS.commands.push,
       callback: () => {
         void this.syncActions.push();
+      },
+    });
+
+    this.addCommand({
+      id: COMMAND_ID.mergeIntoMain,
+      name: STRINGS.commands.mergeIntoMain,
+      callback: () => {
+        void this.mergeActions.mergeCurrentIntoMain();
       },
     });
 
@@ -471,6 +514,7 @@ export default class MultiGitPlugin extends Plugin {
         void this.branchActions.createBranch();
       },
       branchActions: this.branchActions,
+      merge: this.mergeActions,
       colours: this.colours,
       pendingSwitch: this.pendingSwitch,
       sync: this.syncActions,

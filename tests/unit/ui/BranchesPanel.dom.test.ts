@@ -149,21 +149,45 @@ describe('BranchesPanel (functional plan 7.1)', () => {
       row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
 
       expect(menuTitles()).toEqual(['Switch', 'Merge into main', 'Request review', 'Rename', 'Change colour', 'Delete']);
-      expect(Menu.shown.at(-1)?.items.map((item) => item.disabled)).toEqual([false, true, true, false, false, false]);
+      // Merge into main works now; Request review arrives with the reviews and stays switched off.
+      expect(Menu.shown.at(-1)?.items.map((item) => item.disabled)).toEqual([false, false, true, false, false, false]);
       expect(menuItem('Delete')?.warning).toBe(true);
     });
 
-    it('shows Merge into main and Request review switched off, with a tooltip, until they are built', async () => {
+    it('has "Merge into main" enabled for a branch, and runs the merge for exactly that branch', async () => {
+      const { host } = await mount();
+
+      row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+      const item = menuItem('Merge into main');
+      expect(item?.disabled).toBe(false);
+      void item?.callback?.();
+
+      // Also for a branch that is not the one you are on: the flow switches to main by itself.
+      row('only-behind').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+      void menuItem('Merge into main')?.callback?.();
+
+      expect(host.mergeCalls).toEqual(['merge:feature/old', 'merge:only-behind']);
+    });
+
+    it('does not offer to merge main into itself, and says why', async () => {
+      await mount();
+
+      row('main').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
+
+      const item = menuItem('Merge into main');
+      expect(item?.disabled).toBe(true);
+      expect(item?.dom.getAttribute('title')).toBe('main is the main branch: there is nothing to merge it into');
+    });
+
+    it('still shows Request review switched off, with a tooltip, until the reviews are built', async () => {
       await mount();
 
       row('feature/old').querySelector<HTMLButtonElement>('.mgit-branch__more')?.click();
 
-      for (const title of ['Merge into main', 'Request review']) {
-        const item = menuItem(title);
-        expect(item?.disabled).toBe(true);
-        expect(item?.dom.getAttribute('title')).toBe('Not available yet');
-        expect(item?.callback).toBeNull();
-      }
+      const item = menuItem('Request review');
+      expect(item?.disabled).toBe(true);
+      expect(item?.dom.getAttribute('title')).toBe('Not available yet');
+      expect(item?.callback).toBeNull();
     });
 
     it('each enabled entry does its job', async () => {

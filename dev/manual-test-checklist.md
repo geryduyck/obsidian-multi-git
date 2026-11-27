@@ -67,3 +67,14 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Merge started in a terminal: the banner appears after the window regains focus.
 - Cancel of a park-and-pull brings the parked changes back.
 
+### M6
+
+- Merge dialog in light and dark themes: radios, squash message toggling, checkbox layout, focus order, Enter and Escape.
+- Merge from the row menu of a branch you are not on: file tree and open notes follow the switch to main.
+- "Commit first" path: the commit box line "After you commit, Multi Git merges X into the main branch." and the automatic continuation after the commit.
+- Squash conflict in the banner: editable message box, Finish and Cancel, notices that follow. Merge-commit conflict that resumes with push and delete.
+- Rejected push shows "Someone else pushed first" with a Pull button. "Pull main first?" appears with a real fetched remote.
+- Remote branch delete with real credentials.
+- Command "Merge current branch into main" on main, on a detached HEAD and on a feature branch.
+- Wording of the several notices after one merge (merged, pushed, deleted, restored): is it too noisy?
+

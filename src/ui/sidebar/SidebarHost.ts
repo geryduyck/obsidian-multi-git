@@ -20,6 +20,12 @@ export interface BranchActionsApi {
   deleteBranch(repoId: string, branch: string): Promise<void>;
 }
 
+/** Merging a branch into main, with the dialog and the notices that go with it. The plugin implements it; tests supply a recorder. */
+export interface MergeApi {
+  /** Starts the merge of a local branch into main (the dialog first). Resolves once it ended or is waiting for the conflict banner. */
+  mergeIntoMain(repoId: string, branch: string): Promise<void>;
+}
+
 /** Branch colours as the screens need them. `null` is main's neutral colour. */
 export interface BranchColoursApi {
   /** The colour of a local branch. */
@@ -28,8 +34,8 @@ export interface BranchColoursApi {
   colourOfRemote(repoId: string, remoteRef: string): string | null;
 }
 
-/** What waits for the user to commit: a branch switch or a pull. */
-export type PendingKind = 'switch' | 'pull';
+/** What waits for the user to commit: a branch switch, a pull or a merge into main. */
+export type PendingKind = 'switch' | 'pull' | 'merge';
 
 /** A switch or a pull that waits for the user to commit ("Commit first"). */
 export interface PendingSwitchApi {
@@ -117,6 +123,8 @@ export interface SidebarHost {
 
   /** Switch, create, rename, recolour, delete. */
   readonly branchActions: BranchActionsApi;
+  /** Merge a branch into main. */
+  readonly merge: MergeApi;
   readonly colours: BranchColoursApi;
   readonly pendingSwitch: PendingSwitchApi;
   /** Fetch, pull, push and cancel. */
