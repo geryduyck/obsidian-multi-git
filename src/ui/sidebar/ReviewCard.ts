@@ -156,7 +156,7 @@ export class ReviewCard {
     } catch {
       if (ticket !== this.loading) return;
       this.detailsEl.empty();
-      this.detailsEl.createDiv({ cls: 'mgit-review__message', text: text.details.failed, attr: { role: 'status' } });
+      this.detailsEl.createDiv({ cls: 'mgit-review__message', text: text.details.failed, attr: { role: 'alert' } });
     }
   }
 

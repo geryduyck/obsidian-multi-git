@@ -363,7 +363,7 @@ export class HistoryPanel {
     this.scrollEl.hidden = true;
     this.toolbarEl.hidden = message.bare === true;
     this.messageEl.setAttr('aria-busy', message.busy === true ? 'true' : null);
-    this.messageEl.createDiv({ cls: 'mgit-panel__empty', text: message.text, attr: { role: 'status' } });
+    this.messageEl.createDiv({ cls: 'mgit-panel__empty', text: message.text, attr: { role: message.retry ? 'alert' : 'status' } });
     if (message.retry) {
       const retry = this.messageEl.createEl('button', { cls: 'mgit-history__retry', text: text.retry, attr: { type: 'button' } });
       retry.addEventListener('click', () => {
@@ -393,6 +393,8 @@ export class HistoryPanel {
     this.lanes = Math.min(MAX_GRAPH_LANES, widest);
     this.listEl.setCssProps({ '--mgit-history-rows': String(rows.length), '--mgit-graph-lanes': String(this.lanes) });
     this.listEl.setAttr('aria-busy', this.loadingMore || this.reloading ? 'true' : null);
+    // The rows on screen were drawn before this page came: tell them how long the list is now.
+    for (const el of this.rendered.values()) el.setAttr('aria-setsize', this.setSize());
     // A commit that is not in the list (any more) cannot stay selected once everything is read; until then it may still turn up.
     if (this.selectedSha !== null && session.ended && this.indexOfSha(this.selectedSha) < 0) this.clearSelection();
     this.renderFooter();
@@ -427,7 +429,7 @@ export class HistoryPanel {
     this.footerEl.empty();
     if (!session || session.rows.length === 0) return;
     if (this.moreFailed) {
-      this.footerEl.createSpan({ cls: 'mgit-history__footer-text', text: text.moreFailed, attr: { role: 'status' } });
+      this.footerEl.createSpan({ cls: 'mgit-history__footer-text', text: text.moreFailed, attr: { role: 'alert' } });
       const retry = this.footerEl.createEl('button', { cls: 'mgit-history__retry', text: text.retry, attr: { type: 'button' } });
       retry.addEventListener('click', () => {
         this.moreFailed = false;
@@ -473,6 +475,7 @@ export class HistoryPanel {
     const remote = this.host.getRemoteName();
     return renderHistoryRow(this.listEl, {
       index,
+      setSize: this.setSize(),
       row,
       selected: row.commit.sha === this.selectedSha,
       tabbable: index === this.focusIndex,
@@ -480,6 +483,12 @@ export class HistoryPanel {
       colourOf: (key) => (key === null ? null : colours.colourOfRemote(repoId, `${remote}/${key}`)),
       chipColour: (name) => colours.colourOf(repoId, name),
     });
+  }
+
+  /** The number of rows for `aria-setsize`: -1 while the end of the history has not been read. */
+  private setSize(): number {
+    const session = this.session;
+    return session?.ended ? session.rows.length : -1;
   }
 
   /** Draws everything again (a colour changed). */

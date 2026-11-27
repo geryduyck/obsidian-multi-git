@@ -275,6 +275,18 @@ describe('SyncActions (functional plan 8)', () => {
       // Nothing in the arguments that were run asks for more than a plain push.
       expect(h.sync.push).toHaveBeenCalledTimes(1);
     });
+
+    it('offers Pull after a rejected push only when the pushed branch is the one you are on (a review branch is not)', async () => {
+      const h = await setup();
+      const rejected = new GitError('nonFastForward', ' ! [rejected]        feature/x -> feature/x (fetch first)', ['push', 'origin', 'feature/x']);
+
+      // The selected repository is on main: a push of another branch is not helped by pulling main.
+      h.actions.reportError(ID, rejected, { pushedBranch: 'feature/x' });
+      h.actions.reportError(ID, rejected, { pushedBranch: 'main' });
+      h.actions.reportError(ID, rejected);
+
+      expect(h.withActions.map((entry) => entry.actions.map((action) => action.label))).toEqual([['Show details'], ['Pull', 'Show details'], ['Pull', 'Show details']]);
+    });
   });
 
   describe('failures: friendly message and "Show details" with the raw text', () => {

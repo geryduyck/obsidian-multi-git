@@ -176,4 +176,14 @@ export interface SidebarHost {
   copyText(text: string): Promise<void>;
   /** The name of the remote ("origin"), a setting. */
   getRemoteName(): string;
+  /**
+   * Calls `callback` every `ms` milliseconds until the returned function is called (the plugin also stops it when it unloads). Used to
+   * keep "Last fetched 5 minutes ago" true. A host without it never redraws on a timer.
+   */
+  every?: (ms: number, callback: () => void) => () => void;
+  /**
+   * Says something to screen readers, politely (an `aria-live` region). Used for an operation that takes long. A host without it
+   * announces nothing.
+   */
+  announce?: (message: string) => void;
 }

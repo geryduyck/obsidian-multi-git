@@ -8,7 +8,8 @@ import type { SidebarHost } from './SidebarHost';
  */
 export function renderStateView(parent: HTMLElement, host: SidebarHost): void {
   const { store } = host;
-  const view = parent.createDiv({ cls: 'mgit-state', attr: { role: 'status' } });
+  // A scan that failed is an alert; the other messages (git missing, nothing found) are states the user can read at leisure.
+  const view = parent.createDiv({ cls: 'mgit-state', attr: { role: store.phase === 'scanFailed' ? 'alert' : 'status' } });
 
   const title = (text: string): HTMLElement => view.createEl('h3', { cls: 'mgit-state__title', text });
   const body = (text: string): HTMLElement => view.createEl('p', { cls: 'mgit-state__body', text });

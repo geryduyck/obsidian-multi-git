@@ -66,8 +66,9 @@
   }
 }
 
+/* Reduced motion: the icon stays still. It is the "loader" icon and the button says why it is off, so the busy state is not lost. */
 @media (prefers-reduced-motion: reduce) {
   .mgit-icon-button--spinning .mgit-icon-button__icon {
-    animation-duration: 4s;
+    animation: none;
   }
 }

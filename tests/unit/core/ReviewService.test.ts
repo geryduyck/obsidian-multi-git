@@ -99,6 +99,21 @@ describe('ReviewService: the branches that wait for a review (functional plan 11
     expect((await branches(f.rob)).map((branch) => branch.name)).toEqual(['feature/real']);
   });
 
+  it('FP 15: a branch that someone deleted on the shared copy is pruned by the next fetch and leaves the list', async () => {
+    const f = await createReviewFixture();
+    f.aliceBranch('feature/gone', [['g.md', 'g\n']]);
+    f.aliceBranch('feature/stays', [['s.md', 's\n']]);
+    await f.rob.sync.fetch(ID);
+    expect((await branches(f.rob)).map((branch) => branch.name).sort()).toEqual(['feature/gone', 'feature/stays']);
+
+    // Someone removes the branch on the shared copy. Rob's list is as old as his last fetch, so it still shows it.
+    f.collab.sandbox.git(f.collab.remote, 'branch', '-D', 'feature/gone');
+    expect((await branches(f.rob)).map((branch) => branch.name).sort()).toEqual(['feature/gone', 'feature/stays']);
+
+    await f.rob.sync.fetch(ID);
+    expect((await branches(f.rob)).map((branch) => branch.name)).toEqual(['feature/stays']);
+  });
+
   it('sorts the newest change first, and a branch becomes "newer" when a note is added to it', async () => {
     const f = await createReviewFixture();
     f.aliceBranch('feature/old', [['o.md', 'o\n']]);

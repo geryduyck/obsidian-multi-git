@@ -12,3 +12,9 @@
 .mgit-status__branch {
   color: var(--text-muted);
 }
+
+/* The item lives in Obsidian's status bar, outside the sidebar: it needs its own keyboard focus ring. */
+.mgit-status:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}

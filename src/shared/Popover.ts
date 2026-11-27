@@ -7,6 +7,8 @@ export interface PopoverOptions {
   trigger: HTMLElement;
   /** Accessible name of the popover. */
   label: string;
+  /** What the panel is for assistive technology: a `dialog` when it holds a search field and actions, a plain `group` otherwise. */
+  role?: 'dialog' | 'group';
   group?: PopoverGroup;
   /** Runs just before the popover shows, so the content can be refreshed. */
   onOpen?: () => void;
@@ -23,7 +25,7 @@ export class Popover implements Closable {
   private keyTarget: Window | null = null;
 
   constructor(private readonly options: PopoverOptions) {
-    this.el = options.anchor.createDiv({ cls: 'mgit-popover', attr: { 'aria-label': options.label, tabindex: '-1' } });
+    this.el = options.anchor.createDiv({ cls: 'mgit-popover', attr: { role: options.role ?? 'group', 'aria-label': options.label, tabindex: '-1' } });
     this.el.hidden = true;
     options.anchor.addEventListener('focusout', this.onFocusOut);
   }

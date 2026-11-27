@@ -100,3 +100,13 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - A fetch, commit or switch outside Obsidian refreshes the list and keeps the selected commit. Tags created in a terminal appear after the next reload.
 - Settings: History page size row.
 
+### M9
+
+- Screen reader (VoiceOver): tabs, popovers and dialogs (arrow keys, Escape, focus return, Tab and Shift+Tab stay inside a dialog); notices are read once; a pull or fetch over 1.5 s is announced once; panel failures are read as alerts.
+- Light and dark themes: muted text contrast and visible focus rings, including the status bar item.
+- Narrow sidebar (about 200 to 300 px): no horizontal scroll, labels collapse to icons.
+- Reduced motion (OS setting): the sync button icon does not rotate.
+- Reviews tab: "Last fetched" ages by itself after a minute. A rejected push of a review branch shows no "Pull" button when you are on another branch.
+- Pop-out window: popovers and announcements still work.
+- Release: `npm run release`, copy `release/multi-git/` into a real vault and enable it.
+

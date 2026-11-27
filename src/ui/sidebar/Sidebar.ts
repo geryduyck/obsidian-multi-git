@@ -6,6 +6,7 @@ import { STRINGS } from '../strings';
 import { AheadBehind } from './AheadBehind';
 import { BranchChip } from './BranchChip';
 import { BranchesPanel } from './BranchesPanel';
+import { BusyAnnouncer } from './BusyAnnouncer';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
 import { ConflictBanner, ConflictStrip } from './ConflictBanner';
 import { HistoryPanel } from './HistoryPanel';
@@ -29,6 +30,7 @@ export class Sidebar {
   private readonly root: HTMLElement;
   private readonly popovers = new PopoverGroup();
   private readonly unsubscribe: (() => void)[] = [];
+  private readonly busy: BusyAnnouncer;
   private parts: Part[] = [];
   private panels = new Map<TabId, HTMLElement>();
   private tabs: TabBar | null = null;
@@ -44,6 +46,7 @@ export class Sidebar {
     private readonly host: SidebarHost,
   ) {
     this.root = container.createDiv({ cls: 'mgit-root' });
+    this.busy = new BusyAnnouncer(this.host);
     this.unsubscribe.push(
       this.host.store.on('reposChanged', () => {
         this.render();
@@ -59,6 +62,7 @@ export class Sidebar {
   destroy(): void {
     this.visibility?.disconnect();
     this.visibility = null;
+    this.busy.destroy();
     for (const stop of this.unsubscribe.splice(0)) stop();
     this.clear();
     this.popovers.destroy();

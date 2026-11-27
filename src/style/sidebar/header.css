@@ -65,7 +65,7 @@
 }
 
 .mgit-counters__item--zero {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .mgit-counters__icon {

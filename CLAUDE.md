@@ -4,7 +4,7 @@ A desktop-only Obsidian plugin that finds every git repository in a vault (vault
 
 ## Current milestone
 
-**M8 (history graph): done. Next: M9.** Update this line at the end of every milestone.
+**M9 (polish): done. Next: final phase (clean install, dedicated verification, release candidate).** Update this line at the end of every milestone.
 
 ## How the build runs
 
@@ -37,6 +37,8 @@ All commands run from the repository root with npm and need Node 22.22.2 or late
 | `npm test` | Vitest, once (`npm run test:watch` for watch mode). Node environment; a test file opts in to jsdom with `// @vitest-environment jsdom` |
 | `npm run check:safety` | `scripts/check-safety.mjs`: forbidden git operations (force pushes, hard resets, history rewriting, `git clean` on directories) and DOM or logging APIs in `src/`, em dashes, American spellings in `src/ui/strings.ts`, skipped, focused, deleted or renamed-away tests |
 | `npm run check` | All gates in order, stopping at the first failure: typecheck, lint, test, build, check:safety |
+| `npm run test:perf` | Performance test, not part of `npm test` or `npm run check` (`vitest.perf.config.ts`, files `tests/perf/*.perf.ts`). It builds fixtures in a temp folder with isolated git config (a vault with 20 repositories, a repository with 5,000 commits made with `git fast-import`, a repository with 2,000 files), prints the measured times and asserts: discovery under 2 s, first history page (200 commits) under 1 s, status under 500 ms. Takes a few seconds |
+| `npm run release` | Runs the full `npm run check`, then copies `main.js`, `manifest.json` and `styles.css` into `release/multi-git/` (ignored by git) and prints the three file sizes |
 | `node scripts/make-test-vault.mjs <dir>` | Create a manual-test vault at `<dir>` (three repositories, a nested repository, a ready-made pull conflict) with remotes and a colleague clone in `<dir>-remotes`. `<dir>` may start with `~/`. Refuses a non-empty `<dir>`, the home folder, the filesystem root, and a folder inside the project unless its name contains `test-vault`; `--force-recreate` rebuilds only a vault this script created |
 
 Notes:

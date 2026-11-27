@@ -25,3 +25,27 @@
 .mgit-hidden {
   display: none !important;
 }
+
+/*
+ * Keyboard focus is always visible. Controls that need a different outline set their own (the more specific rule of a later
+ * module wins); this one catches the rest: panels that can take the focus and buttons whose default ring was switched off.
+ */
+.mgit-root :focus-visible:where(:not(input, textarea, select)) {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.mgit-panel:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Visually hidden live region that says notices and long operations to screen readers (see shared/Announcer.ts) */
+.mgit-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

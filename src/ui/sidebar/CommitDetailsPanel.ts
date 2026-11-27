@@ -130,7 +130,7 @@ export class CommitDetailsPanel {
       } catch {
         if (ticket !== this.ticket) return;
         target.empty();
-        target.createDiv({ cls: 'mgit-commit-details__status', text: text.failed, attr: { role: 'status' } });
+        target.createDiv({ cls: 'mgit-commit-details__status', text: text.failed, attr: { role: 'alert' } });
         return;
       }
       this.detailsCache.set(commit.sha, details);
@@ -154,7 +154,7 @@ export class CommitDetailsPanel {
       } catch {
         if (ticket !== this.ticket) return;
         target.empty();
-        target.createDiv({ cls: 'mgit-commit-details__status', text: text.filesFailed, attr: { role: 'status' } });
+        target.createDiv({ cls: 'mgit-commit-details__status', text: text.filesFailed, attr: { role: 'alert' } });
         return;
       }
       this.filesCache.set(commit.sha, found);

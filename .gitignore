@@ -5,6 +5,9 @@ node_modules/
 main.js
 styles.css
 
+# Release folder written by `npm run release`
+release/
+
 # Plugin data written by Obsidian
 data.json
 

@@ -15,8 +15,10 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
     "check:safety": "node scripts/check-safety.mjs",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run check:safety"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run check:safety",
+    "release": "npm run check && node scripts/release.mjs"
   },
   "dependencies": {
     "@codemirror/merge": "6.13.0",

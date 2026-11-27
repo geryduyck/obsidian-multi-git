@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReviewBranch, ReviewDetails, ReviewList } from '../../../src/core/services/ReviewService';
-import { countIncoming, ReviewsPanel } from '../../../src/ui/sidebar/ReviewsPanel';
+import { countIncoming, FETCHED_REFRESH_MS, ReviewsPanel } from '../../../src/ui/sidebar/ReviewsPanel';
+import type { SidebarHost } from '../../../src/ui/sidebar/SidebarHost';
 import { NOW_SECONDS } from '../../helpers/branchData';
 import { createFakeChangesHost, type FakeChangesHost } from '../../helpers/fakeHost';
 import { createFakeStore, fakeRepo, type FakeStore, statusOutput } from '../../helpers/fakeStore';
@@ -77,7 +78,7 @@ describe('ReviewsPanel (functional plan 11.2)', () => {
     host: FakeChangesHost;
   }
 
-  async function mount(list: ReviewList = okList([]), options: { remotes?: string[] | null; fetchedAt?: number | null; status?: string; colours?: Record<string, string> } = {}): Promise<Mounted> {
+  async function mount(list: ReviewList = okList([]), options: { remotes?: string[] | null; fetchedAt?: number | null; status?: string; colours?: Record<string, string>; every?: SidebarHost['every'] } = {}): Promise<Mounted> {
     const fake = createFakeStore([fakeRepo('project')]);
     fake.status.set('project', options.status ?? statusOutput('main'));
     await fake.store.rescan();
@@ -91,7 +92,7 @@ describe('ReviewsPanel (functional plan 11.2)', () => {
     const host = createFakeChangesHost();
     host.reviewList = list;
     Object.assign(host.colours, options.colours ?? {});
-    panel = new ReviewsPanel(container, { store: fake.store, ...host.members }, {
+    panel = new ReviewsPanel(container, { store: fake.store, ...host.members, every: options.every }, {
       onCount: (count) => {
         counts.push(count);
       },
@@ -121,6 +122,42 @@ describe('ReviewsPanel (functional plan 11.2)', () => {
 
       fetch?.click();
       expect(host.syncCalls).toEqual(['fetch:project']);
+    });
+
+    it('draws "Last fetched" again every minute while the tab can be seen, not while it is hidden, and stops timing when the panel goes away', async () => {
+      let tick: (() => void) | null = null;
+      let stopped = 0;
+      const every: SidebarHost['every'] = (ms, callback) => {
+        expect(ms).toBe(FETCHED_REFRESH_MS);
+        tick = callback;
+        return () => {
+          stopped += 1;
+        };
+      };
+      await mount(okList([]), { every });
+      const fetched = (): string | undefined => container.querySelector('.mgit-reviews__fetched')?.textContent ?? undefined;
+      expect(fetched()).toBe('Last fetched 5 minutes ago');
+
+      vi.setSystemTime((NOW_SECONDS + 120) * 1000);
+      (tick as (() => void) | null)?.();
+      expect(fetched()).toBe('Last fetched 7 minutes ago');
+
+      // A hidden tab (its panel is hidden) is not drawn: it catches up when the next tick finds it shown again.
+      const shell = document.createElement('div');
+      shell.hidden = true;
+      container.parentElement?.appendChild(shell);
+      shell.appendChild(container);
+      vi.setSystemTime((NOW_SECONDS + 240) * 1000);
+      (tick as (() => void) | null)?.();
+      expect(fetched()).toBe('Last fetched 7 minutes ago');
+      shell.hidden = false;
+      (tick as (() => void) | null)?.();
+      expect(fetched()).toBe('Last fetched 9 minutes ago');
+
+      panel?.destroy();
+      panel = null;
+      expect(stopped).toBe(1);
+      shell.remove();
     });
 
     it('says "Not fetched yet" when nothing was fetched', async () => {

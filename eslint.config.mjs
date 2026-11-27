@@ -16,6 +16,7 @@ export default defineConfig([
     'coverage/',
     'main.js',
     'styles.css',
+    'release/',
     'package-lock.json',
     '**/*test-vault*/',
   ]),
@@ -57,7 +58,7 @@ export default defineConfig([
 
   // Node scripts, build and test tooling run in Node, not in Obsidian.
   {
-    files: ['esbuild.config.mjs', 'eslint.config.mjs', 'scripts/**/*.mjs', 'tests/**/*.ts', 'vitest.config.ts'],
+    files: ['esbuild.config.mjs', 'eslint.config.mjs', 'scripts/**/*.mjs', 'tests/**/*.ts', 'vitest.config.ts', 'vitest.perf.config.ts'],
     languageOptions: { globals: globals.node },
   },
 ]);

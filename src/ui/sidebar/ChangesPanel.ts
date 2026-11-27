@@ -202,7 +202,7 @@ export class ChangesPanel {
     this.listsEl.setAttr('aria-busy', status === null && !state?.summaryError ? 'true' : null);
 
     if (!status) {
-      this.renderMessage(state?.summaryError ? text.readFailed : text.loading);
+      this.renderMessage(state?.summaryError ? text.readFailed : text.loading, Boolean(state?.summaryError));
     } else if (countChangedFiles(status) === 0) {
       this.renderMessage(text.clean);
     } else {
@@ -212,8 +212,9 @@ export class ChangesPanel {
     this.restoreFocus(focused);
   }
 
-  private renderMessage(message: string): void {
-    this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: message, attr: { role: 'status' } });
+  /** A message in place of the lists. A failure is an alert, so a screen reader says it at once. */
+  private renderMessage(message: string, failed = false): void {
+    this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: message, attr: { role: failed ? 'alert' : 'status' } });
   }
 
   private renderGroup(area: ChangeArea, files: readonly FileChange[], status: RepoStatus): void {

@@ -24,7 +24,7 @@ export interface ReviewActionsDeps {
   getRemoteName: () => string;
   notify: (message: string) => void;
   /** Tells the user that a network action failed, in plain words with "Show details" (and "Pull" when someone else pushed first). */
-  reportSyncError: (repoId: string, error: unknown) => void;
+  reportSyncError: (repoId: string, error: unknown, options?: { pushedBranch?: string }) => void;
 }
 
 function firstLine(error: unknown): string {
@@ -82,7 +82,7 @@ export class ReviewActions implements ReviewsApi {
       try {
         this.reportRequest(repoId, branch, await reviews.requestReview(repoId, branch, description));
       } catch (error) {
-        this.reportFailure(repoId, error, text.requestFailed);
+        this.reportFailure(repoId, branch, error, text.requestFailed);
       }
     });
   }
@@ -97,7 +97,7 @@ export class ReviewActions implements ReviewsApi {
         if (outcome.status === 'cancelled') notify(text.cancelled);
         else notify(outcome.retried ? text.changesRequestedAgain(branch) : text.changesRequested(branch));
       } catch (error) {
-        this.reportFailure(repoId, error, text.changesFailed);
+        this.reportFailure(repoId, branch, error, text.changesFailed);
       }
     });
   }
@@ -109,7 +109,7 @@ export class ReviewActions implements ReviewsApi {
         const outcome = await flow.approve(repoId, branch, (source) => merge.createUi(source));
         this.reportApproval(repoId, branch, outcome);
       } catch (error) {
-        this.reportFailure(repoId, error, text.approveFailed);
+        this.reportFailure(repoId, branch, error, text.approveFailed);
       }
     });
   }
@@ -175,12 +175,13 @@ export class ReviewActions implements ReviewsApi {
   }
 
   /** A problem only reviews have gets its own sentence; a failed network action is told as a failed push is; the rest as a first line. */
-  private reportFailure(repoId: string, error: unknown, wrap: (detail: string) => string): void {
+  private reportFailure(repoId: string, branch: string, error: unknown, wrap: (detail: string) => string): void {
     const problem = describeReviewProblem(error);
     if (problem !== null) {
       this.deps.notify(problem);
     } else if (gitErrorKind(error) !== null || error instanceof SyncBlockedError) {
-      this.deps.reportSyncError(repoId, error);
+      // The push that failed was about this branch: "Pull" would bring in the current branch, which may be another one.
+      this.deps.reportSyncError(repoId, error, { pushedBranch: branch });
     } else {
       this.deps.notify(wrap(firstLine(error)));
     }

@@ -8,7 +8,7 @@ import { ReviewCard, type ReviewCardHost, reviewKey } from './ReviewCard';
 import type { SidebarHost } from './SidebarHost';
 
 /** What the Reviews tab needs from the host. */
-export type ReviewsPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'sync' | 'getRemoteName'> & ReviewCardHost;
+export type ReviewsPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'sync' | 'getRemoteName' | 'every'> & ReviewCardHost;
 
 export interface ReviewsPanelHandlers {
   /** The number of incoming branches that are not approved yet: the badge of the tab. */
@@ -17,9 +17,12 @@ export interface ReviewsPanelHandlers {
 
 const text = STRINGS.reviews;
 
+/** "Last fetched 5 minutes ago" is worked out again this often while the tab can be seen. */
+export const FETCHED_REFRESH_MS = 60_000;
+
 /** What the panel shows in place of the lists. */
 type View =
-  | { kind: 'message'; text: string; hint?: string; busy?: boolean }
+  | { kind: 'message'; text: string; hint?: string; busy?: boolean; failed?: boolean }
   | { kind: 'list'; repoId: string; list: Extract<ReviewList, { status: 'ok' }> };
 
 type OkList = Extract<ReviewList, { status: 'ok' }>;
@@ -59,7 +62,8 @@ export class ReviewsPanel {
     this.el = parent.createDiv({ cls: 'mgit-reviews' });
 
     const header = this.el.createDiv({ cls: 'mgit-reviews__header' });
-    this.fetchedEl = header.createDiv({ cls: 'mgit-reviews__fetched', attr: { role: 'status' } });
+    // Not a live region: the text ages every minute, and a screen reader should not read it out each time.
+    this.fetchedEl = header.createDiv({ cls: 'mgit-reviews__fetched' });
     this.fetchButton = new IconButton(header, {
       icon: 'arrow-down-up',
       label: text.fetch,
@@ -92,6 +96,11 @@ export class ReviewsPanel {
     );
     this.renderHeader();
     void this.reload();
+    // The age of the last fetch changes while nothing else does: draw it again every minute, but only when it can be seen.
+    const stopTicking = host.every?.(FETCHED_REFRESH_MS, () => {
+      if (this.el.isConnected && this.el.closest('[hidden]') === null) this.renderHeader();
+    });
+    if (stopTicking) this.unsubscribe.push(stopTicking);
   }
 
   destroy(): void {
@@ -130,7 +139,7 @@ export class ReviewsPanel {
       return;
     }
     if (!state.branches) {
-      this.show(state.summaryError ? { kind: 'message', text: text.readFailed } : { kind: 'message', text: text.loading, busy: true });
+      this.show(state.summaryError ? { kind: 'message', text: text.readFailed, failed: true } : { kind: 'message', text: text.loading, busy: true });
       return;
     }
 
@@ -138,7 +147,7 @@ export class ReviewsPanel {
     try {
       list = await this.host.reviews.list(id);
     } catch {
-      if (ticket === this.ticket) this.show({ kind: 'message', text: text.readFailed });
+      if (ticket === this.ticket) this.show({ kind: 'message', text: text.readFailed, failed: true });
       return;
     }
     if (ticket !== this.ticket) return;
@@ -187,7 +196,7 @@ export class ReviewsPanel {
     this.listsEl.setAttr('aria-busy', view.kind === 'message' && view.busy === true ? 'true' : null);
 
     if (view.kind === 'message') {
-      this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: view.text, attr: { role: 'status' } });
+      this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: view.text, attr: { role: view.failed ? 'alert' : 'status' } });
       if (view.hint) this.listsEl.createDiv({ cls: 'mgit-panel__hint', text: view.hint });
     } else {
       this.renderLists(view.repoId, view.list);

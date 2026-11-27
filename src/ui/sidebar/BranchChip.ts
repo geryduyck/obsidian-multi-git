@@ -53,6 +53,7 @@ export class BranchChip {
       anchor: this.el,
       trigger: this.chip.el,
       label: STRINGS.branches.chip.listLabel,
+      role: 'dialog',
       group,
       onOpen: () => {
         this.query = '';

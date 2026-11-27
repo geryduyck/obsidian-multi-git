@@ -13,6 +13,8 @@ const MAX_CHIPS = 3;
 
 export interface HistoryRowModel {
   index: number;
+  /** How many rows the list has, or -1 while more pages can still come (the size of a list that is read in pages is not known). */
+  setSize: number;
   row: GraphRow;
   selected: boolean;
   /** The row is the one that takes the Tab key. */
@@ -90,6 +92,7 @@ export function renderHistoryRow(parent: HTMLElement, model: HistoryRowModel): H
       tabindex: model.tabbable ? '0' : '-1',
       'aria-selected': String(model.selected),
       'aria-posinset': index + 1,
+      'aria-setsize': model.setSize,
       'aria-label': rowLabel(row),
       'data-index': index,
       'data-sha': commit.sha,

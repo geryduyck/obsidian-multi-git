@@ -22,7 +22,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M6 Merge into main | done |
 | M7 Reviews | done |
 | M8 History graph | done |
-| M9 Polish | not started |
+| M9 Polish | done |
 | Final phase | not started |
 
 ## Known issues
@@ -113,11 +113,22 @@ None yet.
 
 ## M8: history graph
 - Status: done
-- Commit: M8 commit on `main` (see `git log`)
+- Commit: 8e66dae
 - Summary: GraphService (paged `git log` with a fixed-field parser, `%D` parser, GraphSession), pure incremental `layoutPage`, HistoryPanel (windowed rows, one SVG per row, sentinel paging, All/Current filter, commit details panel, context menu with Create branch from here and Copy commit hash, review-note icon and label), history page size setting.
 - Main files: src/core/git/{graphLog,graphLayout}.ts, src/core/services/GraphService.ts, src/ui/sidebar/{HistoryPanel,HistoryRow,graphSvg,CommitDetailsPanel}.ts
 - Tests: +130 (1511 total), all gates green: yes (orchestrator run; log arguments reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #18
 - Known issues: tags created outside Obsidian only appear after the next reload; a selected commit beyond the first page stays selected until the history has fully loaded; the graph cell is capped at 10 lanes (commits further out are clipped); `aria-setsize` not set on the virtual list (M9); HistoryPanel.ts is about 630 lines (could be split in M9). Measured: first page of 200 commits on a 5,000-commit repo with 100 side branches took 36 ms (git, parse and layout).
+
+## M9: polish
+- Status: done
+- Commit: M9 commit on `main` (see `git log`)
+- Summary: accessibility pass (tab roles and keys, dialog focus trap and return, popover roles, live-region announcer, alerts for failures, `aria-setsize` on history rows, focus-visible and reduced-motion), CSS colour pass (all hard-coded colours replaced by Obsidian variables, test guards it), FP 4.3 and FP 15 state review (one gap fixed: deleted remote branch leaves the Reviews list), FP 13 integration check, perf test (`npm run test:perf`), README.md, `npm run release`, rejected-push "Pull" button only for the current branch, "Last fetched" redraw every 60 s.
+- Main files: README.md, scripts/release.mjs, vitest.perf.config.ts, tests/perf/performance.perf.ts, src/shared/Announcer.ts, src/ui/sidebar/BusyAnnouncer.ts, src/ui/modals/BaseModal.ts
+- Tests: +13 (1524 total), all gates green: yes (orchestrator run, perf test run by the orchestrator)
+- Fix rounds: 0
+- Deviations: decisions.md #19
+- Performance (this machine): discovery of 20 repos 5 ms (target 2 s), first history page of 200 commits on a 5,000-commit repo 32 ms (target 1 s), status of 2,000 files 71 ms (target 500 ms). All targets met.
+- Known issues: while another operation runs, stage and unstage buttons stay enabled and their clicks are queued with no spinner (only the commit button shows the busy state); HistoryPanel.ts is about 640 lines; the branch switcher command uses Obsidian's own search dialog (its own focus handling); busy announcements cover only the selected repository.
 

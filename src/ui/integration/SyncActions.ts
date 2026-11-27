@@ -167,12 +167,18 @@ export class SyncActions implements SyncApi {
     else if (restore.status === 'failed') notify(notices.restoreFailed(branch, restore.message));
   }
 
-  /** Tells the user that a network action failed, in plain language, with "Pull" when someone else pushed first and "Show details". */
-  reportError(repoId: string, error: unknown): void {
+  /**
+   * Tells the user that a network action failed, in plain language, with "Pull" when someone else pushed first and "Show details".
+   * `pushedBranch` names the branch a rejected push was about when it may not be the one you are on (a review branch): Pull works on
+   * the current branch, so it is only offered when that is the branch that was pushed.
+   */
+  reportError(repoId: string, error: unknown, options: { pushedBranch?: string } = {}): void {
     const { app, notifyWithActions } = this.deps;
     const description = describeSyncError(error, { remote: this.deps.getRemoteName() });
     const actions: NoticeAction[] = [];
-    if (description.nonFastForward) {
+    const current = this.deps.store.getState(repoId)?.status?.branch.head ?? null;
+    const pullFits = options.pushedBranch === undefined || options.pushedBranch === current;
+    if (description.nonFastForward && pullFits) {
       actions.push({
         label: text.pullAction,
         onClick: () => {

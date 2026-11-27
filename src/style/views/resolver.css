@@ -127,6 +127,11 @@
   cursor: pointer;
 }
 
+.mgit-resolver__unchanged:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
 .mgit-resolver__unchanged[hidden] {
   display: none;
 }
@@ -213,7 +218,7 @@
 }
 
 .mgit-conflict-card__empty {
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
 

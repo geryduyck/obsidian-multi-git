@@ -92,7 +92,7 @@ export class BranchesPanel {
     } else if (noCommits) {
       this.renderMessage(STRINGS.panels.noCommits);
     } else if (!state.branches) {
-      this.renderMessage(state.summaryError ? text.readFailed : text.loading);
+      this.renderMessage(state.summaryError ? text.readFailed : text.loading, Boolean(state.summaryError));
       this.listsEl.setAttr('aria-busy', state.summaryError ? null : 'true');
     } else {
       this.renderLocal(id, state, state.branches.local);
@@ -101,8 +101,9 @@ export class BranchesPanel {
     this.restoreFocus(focused);
   }
 
-  private renderMessage(message: string): void {
-    this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: message, attr: { role: 'status' } });
+  /** A message in place of the lists. A failure is an alert, so a screen reader says it at once. */
+  private renderMessage(message: string, failed = false): void {
+    this.listsEl.createDiv({ cls: 'mgit-panel__empty', text: message, attr: { role: failed ? 'alert' : 'status' } });
   }
 
   private renderLocal(repoId: string, state: RepoState, branches: readonly LocalBranch[]): void {

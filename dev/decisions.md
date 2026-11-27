@@ -147,3 +147,10 @@ Entry format:
 - Why: structure matches git's own graph, parked changes never show as history, and hidden tabs cost nothing.
 - Impact for the user: none beyond the intended behaviour.
 
+## #19 (M9) Accessibility additions beyond the plans
+- Plan said: accessibility pass (roles, labels, focus order).
+- Problem: Obsidian notices are not reliably announced, dialogs let Tab escape, and the spinner only slowed under reduced motion.
+- Chosen: every plugin notice also goes through a hidden polite live region (`Announcer`); long operations (over 1.5 s) are announced once; popovers carry an explicit `role`; dialogs trap Tab through `scope.register(null, 'Tab')` and return focus to the opener; the spinner stops under `prefers-reduced-motion`; the perf test lives in its own Vitest config (`*.perf.ts`) so `npm test` stays fast.
+- Why: usable with a screen reader and the keyboard without slowing the gate.
+- Impact for the user: none visible for sighted mouse users.
+

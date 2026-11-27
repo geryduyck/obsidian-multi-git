@@ -24,6 +24,7 @@ import { SyncService } from './core/services/SyncService';
 import { openInFileManager } from './core/system/openFolder';
 import { DataStore, type SettingKey } from './settings/DataStore';
 import { SettingsTab } from './settings/SettingsTab';
+import { Announcer } from './shared/Announcer';
 import { Debouncer } from './shared/scheduler';
 import { showNoticeWithActions } from './ui/integration/actionNotice';
 import { BranchActions, PendingSwitch } from './ui/integration/BranchActions';
@@ -36,7 +37,7 @@ import { openDiff, openRepoFile, openResolver } from './ui/integration/openers';
 import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
 import { ReviewActions } from './ui/integration/ReviewActions';
 import { StatusBarItem } from './ui/integration/StatusBarItem';
-import { SyncActions } from './ui/integration/SyncActions';
+import { type NoticeAction, SyncActions } from './ui/integration/SyncActions';
 import { BranchSwitcherModal } from './ui/modals/BranchSwitcherModal';
 import { ConfirmModal } from './ui/modals/ConfirmModal';
 import { orderBranches } from './ui/sidebar/branchList';
@@ -77,16 +78,20 @@ export default class MultiGitPlugin extends Plugin {
   private conflictService!: ConflictService;
   private conflictActions!: ConflictActions;
   private statusBar!: StatusBarItem;
+  private readonly announcer = new Announcer();
 
   /** Resolves when the scan that starts with the workspace has finished. Handy for tests. */
   initialScan: Promise<void> = Promise.resolve();
 
   override async onload(): Promise<void> {
+    this.register(() => {
+      this.announcer.destroy();
+    });
     this.dataStore = new DataStore(
       { load: () => this.loadData() as Promise<unknown>, save: (data) => this.saveData(data) },
       {
         onSaveError: () => {
-          new Notice(STRINGS.notices.saveFailed);
+          this.notify(STRINGS.notices.saveFailed);
         },
       },
     );
@@ -114,7 +119,7 @@ export default class MultiGitPlugin extends Plugin {
     });
     this.repoStore.on('repoDisappeared', ({ id, name, fallbackId }) => {
       const fallback = this.repoStore.getRepo(fallbackId)?.name ?? fallbackId;
-      new Notice(STRINGS.notices.repoDisappeared(name || id, fallback));
+      this.notify(STRINGS.notices.repoDisappeared(name || id, fallback));
     });
 
     // Open notes are saved before git changes the files, so git sees what the user sees.
@@ -167,7 +172,7 @@ export default class MultiGitPlugin extends Plugin {
       store: this.repoStore,
       conflicts: this.conflictService,
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
       confirm: (options) => new ConfirmModal(this.app, options).prompt(),
       openResolver: (repoId, path) => {
@@ -194,7 +199,7 @@ export default class MultiGitPlugin extends Plugin {
       getPalette: () => this.dataStore.settings.palette,
       getRemoteName: () => this.dataStore.settings.remoteName,
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
       confirm: (options) => new ConfirmModal(this.app, options).prompt(),
       focusCommitBox: () => this.focusCommitBox(),
@@ -223,10 +228,10 @@ export default class MultiGitPlugin extends Plugin {
       changes: this.changes,
       getRemoteName: () => this.dataStore.settings.remoteName,
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
       notifyWithActions: (message, actions) => {
-        showNoticeWithActions(message, actions);
+        this.notifyWithActions(message, actions);
       },
       focusCommitBox: () => this.focusCommitBox(),
     });
@@ -249,7 +254,7 @@ export default class MultiGitPlugin extends Plugin {
       changes: this.changes,
       getRemoteName: () => this.dataStore.settings.remoteName,
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
       confirm: (options) => new ConfirmModal(this.app, options).prompt(),
       reportSyncError: (repoId, error) => {
@@ -278,10 +283,10 @@ export default class MultiGitPlugin extends Plugin {
       merge: this.mergeActions,
       getRemoteName: () => this.dataStore.settings.remoteName,
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
-      reportSyncError: (repoId, error) => {
-        this.syncActions.reportError(repoId, error);
+      reportSyncError: (repoId, error, options) => {
+        this.syncActions.reportError(repoId, error, options);
       },
     });
 
@@ -296,7 +301,7 @@ export default class MultiGitPlugin extends Plugin {
           store: this.repoStore,
           conflicts: this.conflictService,
           notify: (message) => {
-            new Notice(message);
+            this.notify(message);
           },
           openFile: (repoId, path) => {
             void openResolver(this.app, repoId, path);
@@ -420,13 +425,25 @@ export default class MultiGitPlugin extends Plugin {
         store: this.repoStore,
         conflicts: this.conflictService,
         notifyWithActions: (message, actions) => {
-          showNoticeWithActions(message, actions);
+          this.notifyWithActions(message, actions);
         },
         open: (repoId, repoPath) => {
           void openResolver(this.app, repoId, repoPath);
         },
       });
     });
+  }
+
+  /** Shows a notice and says the same to screen readers. */
+  private notify(message: string): void {
+    new Notice(message);
+    this.announcer.announce(message);
+  }
+
+  /** Shows a notice with buttons and says its message to screen readers. */
+  private notifyWithActions(message: string, actions: NoticeAction[]): void {
+    showNoticeWithActions(message, actions);
+    this.announcer.announce(message);
   }
 
   /** How git is found. Tests replace it with an environment that does not touch the machine. */
@@ -459,14 +476,14 @@ export default class MultiGitPlugin extends Plugin {
   private async openBranchSwitcher(): Promise<void> {
     const id = this.repoStore.selectedRepoId;
     if (id === null) {
-      new Notice(STRINGS.branches.notices.noRepository);
+      this.notify(STRINGS.branches.notices.noRepository);
       return;
     }
     await Promise.all([this.repoStore.refreshStatus(id), this.repoStore.refreshBranches(id)]);
     const state = this.repoStore.getState(id);
     const local = state?.branches?.local ?? [];
     if (local.length === 0) {
-      new Notice(STRINGS.branches.notices.noBranches);
+      this.notify(STRINGS.branches.notices.noBranches);
       return;
     }
     const choices = orderBranches(local, state?.defaultBranch ?? null).map((branch) => ({ name: branch.name, current: branch.current }));
@@ -479,8 +496,8 @@ export default class MultiGitPlugin extends Plugin {
   async rescan(manual: boolean): Promise<void> {
     await this.repoStore.rescan();
     if (!manual) return;
-    if (this.repoStore.phase === 'ready') new Notice(STRINGS.notices.rescanFound(this.repoStore.repos.length));
-    else if (this.repoStore.phase === 'noRepos') new Notice(STRINGS.notices.rescanNone);
+    if (this.repoStore.phase === 'ready') this.notify(STRINGS.notices.rescanFound(this.repoStore.repos.length));
+    else if (this.repoStore.phase === 'noRepos') this.notify(STRINGS.notices.rescanNone);
   }
 
   // -- wiring ----------------------------------------------------------------------------------
@@ -528,7 +545,7 @@ export default class MultiGitPlugin extends Plugin {
       },
       openRepoFolder: (repo) => {
         openInFileManager(repo.absPath).catch(() => {
-          new Notice(STRINGS.notices.openFolderFailed);
+          this.notify(STRINGS.notices.openFolderFailed);
         });
       },
       switchToSingleMode: () => {
@@ -544,7 +561,7 @@ export default class MultiGitPlugin extends Plugin {
       },
       confirm: (options) => new ConfirmModal(this.app, options).prompt(),
       notify: (message) => {
-        new Notice(message);
+        this.notify(message);
       },
       openDiff: (request) => {
         void openDiff(this.app, request);
@@ -574,6 +591,17 @@ export default class MultiGitPlugin extends Plugin {
         files: (repoId, commit) => this.graphService.files(repoId, commit),
       },
       getRemoteName: () => this.dataStore.settings.remoteName,
+      every: (ms, callback) => {
+        const id = window.setInterval(callback, ms);
+        // Obsidian clears the timer when the plugin unloads; the returned function clears it sooner, when its panel goes away.
+        this.registerInterval(id);
+        return () => {
+          window.clearInterval(id);
+        };
+      },
+      announce: (message) => {
+        this.announcer.announce(message);
+      },
     };
   }
 
