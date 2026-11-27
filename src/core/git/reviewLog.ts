@@ -29,6 +29,14 @@ export function reviewLogArgs(range: string): string[] {
   return ['log', '-z', '--topo-order', `--format=${REVIEW_LOG_FORMAT}`, range];
 }
 
+/**
+ * The arguments that read ONE commit with the same fields as `reviewLogArgs` (the History tab shows it in its details). `rev` is
+ * a commit id; the trailing `--` makes sure that a name is never read as a file.
+ */
+export function commitLogArgs(rev: string): string[] {
+  return ['log', '-1', '-z', '--no-show-signature', `--format=${REVIEW_LOG_FORMAT}`, rev, '--'];
+}
+
 /** Reads the output of `reviewLogArgs`. */
 export function parseReviewLog(output: string): ReviewLogCommit[] {
   const tokens = output.split('\0');

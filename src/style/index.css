@@ -21,6 +21,7 @@
 @import url("./sidebar/changes.css");
 @import url("./sidebar/branches.css");
 @import url("./sidebar/reviews.css");
+@import url("./sidebar/history.css");
 @import url("./sidebar/conflicts.css");
 
 /* Dialogs and main-area views */

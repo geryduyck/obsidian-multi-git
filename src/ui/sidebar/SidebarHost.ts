@@ -4,9 +4,15 @@ import type { RemoteBranch, RepoInfo } from '../../core/repo/types';
 import type { ChangesApi } from '../../core/services/ChangesService';
 import type { ConflictFileInfo } from '../../core/services/ConflictService';
 import type { DiffRequest } from '../../core/services/DiffService';
+import type { CommitDetails, CommitFiles, GraphScope, GraphSession } from '../../core/services/GraphService';
 import type { ReviewDetails, ReviewList } from '../../core/services/ReviewService';
 import type { SyncActivity } from '../../core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
+
+/** Where a new branch may start from instead of main: one commit of the history (the History tab). */
+export interface CreateBranchOptions {
+  from?: { sha: string; subject: string };
+}
 
 /** Everything the user can do with branches. The plugin implements it with dialogs and the branch services; tests supply a recorder. */
 export interface BranchActionsApi {
@@ -14,8 +20,8 @@ export interface BranchActionsApi {
   switchTo(repoId: string, branch: string): Promise<void>;
   /** Checks out a branch of the remote (creates a local branch that tracks it, or switches to the one that exists). */
   checkoutRemote(repoId: string, branch: RemoteBranch): Promise<void>;
-  /** Opens the "new branch" dialog for a repository (the selected one by default). */
-  createBranch(repoId?: string): Promise<void>;
+  /** Opens the "new branch" dialog for a repository (the selected one by default), with the commit in `options.from` preselected as the start. */
+  createBranch(repoId?: string, options?: CreateBranchOptions): Promise<void>;
   renameBranch(repoId: string, branch: string): Promise<void>;
   changeColour(repoId: string, branch: string): Promise<void>;
   deleteBranch(repoId: string, branch: string): Promise<void>;
@@ -42,6 +48,19 @@ export interface ReviewsApi {
   requestChanges(repoId: string, branch: string): Promise<void>;
   /** Writes the approval and runs the merge into main for a branch of the shared copy. */
   approve(repoId: string, branch: string): Promise<void>;
+}
+
+/**
+ * The History tab (functional plan 12). The plugin implements it with the graph service; tests supply a fake that serves a made-up
+ * history. Everything here only reads.
+ */
+export interface HistoryApi {
+  /** Starts reading the history of a repository from its newest commit, a page at a time (the page size is a setting). */
+  open(repoId: string, options: { scope: GraphScope }): GraphSession;
+  /** The full message, author and date of one commit. */
+  details(repoId: string, sha: string): Promise<CommitDetails>;
+  /** The files one commit changed, and what they are compared with. */
+  files(repoId: string, commit: { sha: string; parents: readonly string[] }): Promise<CommitFiles>;
 }
 
 /** Branch colours as the screens need them. `null` is main's neutral colour. */
@@ -151,6 +170,10 @@ export interface SidebarHost {
   readonly sync: SyncApi;
   /** The conflict banner: settle a file, finish or cancel the merge. */
   readonly conflicts: ConflictsApi;
+  /** The History tab: pages of the log, the details of a commit and its files. */
+  readonly history: HistoryApi;
+  /** Puts text on the clipboard. Rejects when that is not possible. */
+  copyText(text: string): Promise<void>;
   /** The name of the remote ("origin"), a setting. */
   getRemoteName(): string;
 }

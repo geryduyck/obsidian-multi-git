@@ -9,6 +9,7 @@ import { Sidebar } from '../../../src/ui/sidebar/Sidebar';
 import type { SidebarHost } from '../../../src/ui/sidebar/SidebarHost';
 import { createFakeChangesHost, type FakeChangesHost } from '../../helpers/fakeHost';
 import { createFakeStore, fakeRepo, type FakeStore, statusOutput } from '../../helpers/fakeStore';
+import { branchyHistory } from '../../helpers/historyData';
 import { installObsidianDomHelpers, Menu } from '../../stubs/obsidian';
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -333,9 +334,8 @@ describe('Sidebar', () => {
       expect(tabs()[0]?.querySelector('.mgit-badge')?.textContent).toBe('2');
       expect(tabs()[0]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(false);
       expect(tabs()[1]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(true);
-      // The History tab still shows its placeholder text, the Reviews tab has its own content.
-      const placeholders = Array.from(container.querySelectorAll('.mgit-panel__empty')).map((el) => el.textContent);
-      expect(placeholders).toContain('The history of this repository will appear here.');
+      // The History and Reviews tabs have their own content (the History tab reads nothing until it is shown).
+      expect(container.querySelector('.mgit-history')).not.toBeNull();
       expect(container.querySelector('.mgit-reviews')).not.toBeNull();
     });
 
@@ -372,6 +372,36 @@ describe('Sidebar', () => {
       expect(badge?.textContent).toBe('2');
       expect(badge?.classList.contains('mgit-hidden')).toBe(false);
       expect(tabs()[3]?.getAttribute('aria-controls')).toBeTruthy();
+    });
+
+    it('fills the History tab with the graph, but reads nothing until the tab is shown, and reads once when it comes to the front again', async () => {
+      const fake = await ready();
+      const { fake: host } = show(fake);
+      host.history.commits = branchyHistory();
+      await settle();
+      const reads = (): string[] => host.history.calls.filter((call) => call.startsWith('open:'));
+
+      expect(reads()).toEqual([]);
+      expect(container.querySelectorAll('.mgit-history-row')).toHaveLength(0);
+
+      tabs()[2]?.click();
+      await settle();
+      expect(reads()).toEqual(['open:a:all']);
+      expect(container.querySelectorAll('.mgit-history-row')).toHaveLength(6);
+
+      tabs()[0]?.click();
+      tabs()[2]?.click();
+      await settle();
+      expect(reads()).toEqual(['open:a:all']);
+    });
+
+    it('reads the history at once when the History tab is the one that was open last time', async () => {
+      const fake = await ready();
+      const { fake: host } = show(fake, 'history');
+      host.history.commits = branchyHistory();
+      await settle();
+
+      expect(container.querySelectorAll('.mgit-history-row')).toHaveLength(6);
     });
 
     it('fills the Branches tab, and says "No commits yet, make your first commit" on Branches, History and Reviews in a repository without commits', async () => {

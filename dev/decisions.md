@@ -140,3 +140,10 @@ Entry format:
 - Why: never resurrects deleted branches, keeps counts honest and keeps approvals meaningful.
 - Impact for the user: small wording differences only.
 
+## #18 (M8) Graph layout and log choices beyond the plans
+- Plan said: lanes waiting for the same commit converge when it arrives (TP 3.7); log with `--all`.
+- Problem: leaving two lanes waiting for the same commit until it arrives means the number of lanes in use cannot match `git log --graph` on any history where a branch forks; `--all` would list the stash (parked changes) as commits.
+- Chosen: a commit's line runs into an existing lane at once, as git does, and the lowest lane stays; rows carry `kind` (`in`, `out`, `through`), `colourKey` and `width`; a commit pointed at by a branch of its own takes that branch's colour from there down, except on main's chain (neutral); the log uses `--exclude=refs/stash --all`, `--decorate=full` and `--no-show-signature`, and reads `pageSize + 1` commits to know the end; the tab reads nothing while hidden; reload only on tips, main, HEAD name, a detached HEAD's oid or manual Refresh (a Refresh button was added); notes made by Multi Git show a review icon and label instead of their subject.
+- Why: structure matches git's own graph, parked changes never show as history, and hidden tabs cost nothing.
+- Impact for the user: none beyond the intended behaviour.
+

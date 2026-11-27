@@ -148,6 +148,26 @@ describe('Branches acceptance (functional plan 7)', () => {
       expect(f.git('rev-parse', 'HEAD')).toBe(tip);
     });
 
+    it('starts from the commit that was chosen in the History tab: it is the preselected start, and the new branch begins there', async () => {
+      const { f, actions } = await setup();
+      const first = f.git('rev-parse', 'HEAD');
+      f.write('later.md', 'later\n');
+      f.git('add', 'later.md');
+      f.git('commit', '-m', 'A later commit');
+
+      const done = actions.createBranch(f.repo.id, { from: { sha: first, subject: 'Initial commit' } });
+      await waitFor(() => Modal.opened.length > 0, 'the dialog');
+      const select = lastModal().contentEl.querySelector('select') as HTMLSelectElement;
+      expect(select.options[select.selectedIndex]?.textContent).toBe(`Commit ${first.slice(0, 7)}: Initial commit`);
+      typeName('from-the-past');
+      modalButton('Create branch')?.click();
+      await done;
+
+      expect(currentBranch(f)).toBe('from-the-past');
+      expect(f.git('rev-parse', 'HEAD')).toBe(first);
+      expect(notices()).toEqual(['Created from-the-past and switched to it.']);
+    });
+
     it('opens the dialog for the repository it is given (the file explorer menu selects the repository first)', async () => {
       const { f, actions } = await setup();
 

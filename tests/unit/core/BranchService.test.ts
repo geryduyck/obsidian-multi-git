@@ -225,6 +225,23 @@ describe('BranchService: create (functional plan 7.2)', () => {
     expect(f.git('for-each-ref', '--format=%(upstream)', 'refs/heads/from-remote')).toBe('');
   });
 
+  it('starts at one commit of the history (the History tab), moves the changes along, and refuses anything that is no commit id', async () => {
+    const f = await setup();
+    const first = f.git('rev-parse', 'HEAD');
+    commit(f, 'later.md', 'later');
+    f.write('README.md', '# my changes\n');
+
+    await f.branches.create(f.repo.id, 'from-commit', { type: 'commit', sha: first.slice(0, 10) });
+
+    expect(currentBranch(f)).toBe('from-commit');
+    expect(f.git('rev-parse', 'HEAD')).toBe(first);
+    expect(read(f, 'README.md')).toBe('# my changes\n');
+    await expect(f.branches.create(f.repo.id, 'bad-one', { type: 'commit', sha: '--detach' })).rejects.toThrow('not a commit id');
+    await expect(f.branches.create(f.repo.id, 'gone', { type: 'commit', sha: 'deadbeefdeadbeef' })).rejects.toThrow('was not found');
+    expect(localBranches(f)).not.toContain('bad-one');
+    expect(localBranches(f)).not.toContain('gone');
+  });
+
   it('refuses an invalid or taken name, explains why, and creates nothing', async () => {
     const f = await setup();
     f.git('branch', 'taken');

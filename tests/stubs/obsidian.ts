@@ -127,7 +127,16 @@ export class StubElement {
   }
 }
 
+/** The subset of Obsidian's `SvgElementInfo` that the stub understands. */
+export interface StubSvgInfo {
+  cls?: string | string[];
+  attr?: Record<string, string | number | boolean | null>;
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
 type ElementHelpers = {
+  createSvg(this: Element, tag: string, info?: StubSvgInfo | string, callback?: (el: SVGElement) => void): SVGElement;
   createEl(this: HTMLElement, tag: string, info?: StubElementInfo): HTMLElement;
   createDiv(this: HTMLElement, info?: StubElementInfo): HTMLElement;
   createSpan(this: HTMLElement, info?: StubElementInfo): HTMLElement;
@@ -142,6 +151,17 @@ type ElementHelpers = {
 };
 
 const domHelpers: ElementHelpers = {
+  createSvg(tag, info = {}, callback) {
+    const options = typeof info === 'string' ? { cls: info } : info;
+    const el = this.ownerDocument.createElementNS(SVG_NAMESPACE, tag);
+    el.classList.add(...classList(options.cls));
+    for (const [key, value] of Object.entries(options.attr ?? {})) {
+      if (value !== null) el.setAttribute(key, String(value));
+    }
+    callback?.(el);
+    this.appendChild(el);
+    return el;
+  },
   createEl(tag, info = {}) {
     const el = this.ownerDocument.createElement(tag);
     el.classList.add(...classList(info.cls));
@@ -186,17 +206,17 @@ const domHelpers: ElementHelpers = {
   },
 };
 
-/** Patches jsdom's `HTMLElement` with Obsidian's element helpers. Idempotent; needs a DOM environment. */
+/**
+ * Patches jsdom's `HTMLElement` and `SVGElement` with Obsidian's element helpers (Obsidian has them on every node: an SVG element
+ * can create children and take classes and CSS properties too). Idempotent; needs a DOM environment.
+ */
 export function installObsidianDomHelpers(): void {
   if (typeof HTMLElement === 'undefined') {
     throw new Error('installObsidianDomHelpers needs a DOM: add `// @vitest-environment jsdom` to the test file.');
   }
-  Object.defineProperties(
-    HTMLElement.prototype,
-    Object.fromEntries(
-      Object.entries(domHelpers).map(([name, value]) => [name, { value, configurable: true, writable: true }]),
-    ),
-  );
+  const descriptors = Object.fromEntries(Object.entries(domHelpers).map(([name, value]) => [name, { value, configurable: true, writable: true }]));
+  Object.defineProperties(HTMLElement.prototype, descriptors);
+  Object.defineProperties(SVGElement.prototype, descriptors);
 }
 
 /** Creates the root element of a view or setting tab: a jsdom element when there is a DOM, otherwise a StubElement. */

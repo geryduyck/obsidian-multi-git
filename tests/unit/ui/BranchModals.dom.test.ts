@@ -119,6 +119,18 @@ describe('branch dialogs', () => {
       expect(Array.from(detached.options).map((option) => option.textContent).slice(0, 2)).toEqual(['main (default)', 'Current commit (abc1234)']);
     });
 
+    it('offers the commit it was asked to start from as the first choice, preselected, and resolves with it as the start point', async () => {
+      const { stub, result } = open({ commit: { sha: 'abcdef1234567890abcdef1234567890abcdef12', subject: 'Add the intro' } });
+      const select = stub.contentEl.querySelector('select') as HTMLSelectElement;
+
+      expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['Commit abcdef1: Add the intro', 'main (default)', 'dev', 'origin/shared']);
+      expect(select.selectedIndex).toBe(0);
+      type(nameInput(stub), 'from-here');
+      button(stub, 'Create branch')?.click();
+
+      expect(await result).toMatchObject({ name: 'from-here', start: { type: 'commit', sha: 'abcdef1234567890abcdef1234567890abcdef12' } });
+    });
+
     it('preselects the next palette colour and lets the user pick another one', async () => {
       const { stub, result } = open();
       const swatches = Array.from(stub.contentEl.querySelectorAll<HTMLButtonElement>('.mgit-swatch'));

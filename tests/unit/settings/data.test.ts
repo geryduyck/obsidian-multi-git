@@ -262,7 +262,7 @@ describe('SettingsTab', () => {
     return items.flatMap((item) => ('items' in item && item.items ? flatten(item.items as never) : [item as never]));
   }
 
-  it('offers exactly these settings: mode, single path, exclusions, depth, git program with a test button, remote name, the branch colours, the main branch per repository and the two Changes toggles', async () => {
+  it('offers exactly these settings: mode, single path, exclusions, depth, git program with a test button, remote name, the branch colours, the main branch per repository, the two Changes toggles and the History page size', async () => {
     const { tab } = await createTab();
 
     const rows = flatten(tab.getSettingDefinitions());
@@ -278,8 +278,9 @@ describe('SettingsTab', () => {
       'defaultBranches',
       'confirmDiscard',
       'askStageAllOnCommit',
+      'historyPageSize',
     ]);
-    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text', 'textarea', 'textarea', 'toggle', 'toggle']);
+    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text', 'textarea', 'textarea', 'toggle', 'toggle', 'number']);
     expect(typeof rows[4]?.render).toBe('function');
   });
 
@@ -297,6 +298,18 @@ describe('SettingsTab', () => {
 
     tab.setControlValue('defaultBranches', '');
     expect(store.defaultBranchOverride('clients/acme')).toBeUndefined();
+  });
+
+  it('reads and writes the History page size and keeps it in its range', async () => {
+    const { tab, store } = await createTab();
+
+    expect(tab.getControlValue('historyPageSize')).toBe(200);
+    tab.setControlValue('historyPageSize', 50);
+    expect(store.settings.historyPageSize).toBe(50);
+    tab.setControlValue('historyPageSize', 5);
+    expect(store.settings.historyPageSize).toBe(20);
+    tab.setControlValue('historyPageSize', 'many');
+    expect(store.settings.historyPageSize).toBe(20);
   });
 
   it('shows the folder row only in single mode', async () => {

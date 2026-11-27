@@ -21,7 +21,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M5 Conflict resolution | done |
 | M6 Merge into main | done |
 | M7 Reviews | done |
-| M8 History graph | not started |
+| M8 History graph | done |
 | M9 Polish | not started |
 | Final phase | not started |
 
@@ -103,11 +103,21 @@ None yet.
 
 ## M7: reviews
 - Status: done
-- Commit: M7 commit on `main` (see `git log`)
+- Commit: 3b28472
 - Summary: ReviewService (list, author and status from `Multi-Git-Review` trailers, notes written with commit-tree and pushed without checkout, author-side request review via commit-tree and a guarded update-ref), ReviewFlow (fetch, approved note, fetch, MergeFlow with a remote source), ReviewsPanel (Incoming, Outgoing, Approved groups, cards, status badges, inline View changes with diffs), ReviewNoteModal, approve variant of MergeModal, Request review entries and command.
 - Main files: src/core/services/{ReviewService,ReviewFlow}.ts, src/core/git/{reviewTrailers,reviewLog,nameStatus}.ts, src/ui/sidebar/{ReviewsPanel,ReviewCard}.ts, src/ui/modals/ReviewNoteModal.ts, src/ui/integration/ReviewActions.ts
 - Tests: +116 (1381 total), all gates green: yes (orchestrator run; note push and update-ref call sites reviewed by hand)
 - Fix rounds: 0
 - Deviations: decisions.md #17
 - Known issues: "Check out to test" does not update an existing local copy that is behind (the reviewer has to Pull); after a rejected author-side push the "Pull" button pulls the current branch, which may not be the shared one; the review list repeats a few cheap git calls on every refresh and does not de-duplicate overlapping calls; "Last fetched" text is redrawn on events only, not on a timer.
+
+## M8: history graph
+- Status: done
+- Commit: M8 commit on `main` (see `git log`)
+- Summary: GraphService (paged `git log` with a fixed-field parser, `%D` parser, GraphSession), pure incremental `layoutPage`, HistoryPanel (windowed rows, one SVG per row, sentinel paging, All/Current filter, commit details panel, context menu with Create branch from here and Copy commit hash, review-note icon and label), history page size setting.
+- Main files: src/core/git/{graphLog,graphLayout}.ts, src/core/services/GraphService.ts, src/ui/sidebar/{HistoryPanel,HistoryRow,graphSvg,CommitDetailsPanel}.ts
+- Tests: +130 (1511 total), all gates green: yes (orchestrator run; log arguments reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #18
+- Known issues: tags created outside Obsidian only appear after the next reload; a selected commit beyond the first page stays selected until the history has fully loaded; the graph cell is capped at 10 lanes (commits further out are clipped); `aria-setsize` not set on the virtual list (M9); HistoryPanel.ts is about 630 lines (could be split in M9). Measured: first page of 200 commits on a 5,000-commit repo with 100 side branches took 36 ms (git, parse and layout).
 

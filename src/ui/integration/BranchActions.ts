@@ -14,7 +14,7 @@ import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import { CreateBranchModal } from '../modals/CreateBranchModal';
 import { RenameBranchModal } from '../modals/RenameBranchModal';
 import { SwitchGuardModal } from '../modals/SwitchGuardModal';
-import type { BranchActionsApi, PendingKind, PendingSwitchApi } from '../sidebar/SidebarHost';
+import type { BranchActionsApi, CreateBranchOptions, PendingKind, PendingSwitchApi } from '../sidebar/SidebarHost';
 import { STRINGS } from '../strings';
 
 const text = STRINGS.branches;
@@ -149,7 +149,7 @@ export class BranchActions implements BranchActionsApi {
     if (done && !exists && colour !== null) colours.setColour(repoId, branch.name, colour);
   }
 
-  async createBranch(repoId?: string): Promise<void> {
+  async createBranch(repoId?: string, options: CreateBranchOptions = {}): Promise<void> {
     const { app, store, branches, colours, notify } = this.deps;
     const id = repoId ?? store.selectedRepoId;
     if (id === null) {
@@ -178,6 +178,7 @@ export class BranchActions implements BranchActionsApi {
       detachedAt: status.branch.detached && status.branch.oid ? status.branch.oid.slice(0, 7) : null,
       otherBranches: localNames.filter((name) => name !== defaultBranch && name !== current),
       remoteBranches: listing.remote.filter((branch) => branch.remote === this.deps.getRemoteName()).map(({ remote, name }) => ({ remote, name })),
+      ...(options.from ? { commit: options.from } : {}),
       changeCount: countChangedFiles(status),
       palette: this.deps.getPalette(),
       colour: colours.nextColour(id),

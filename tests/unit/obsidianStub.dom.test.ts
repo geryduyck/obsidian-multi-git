@@ -73,4 +73,22 @@ describe('obsidian stub (jsdom environment)', () => {
     dot.setCssProps({ '--mgit-branch-colour': '' });
     expect(dot.style.getPropertyValue('--mgit-branch-colour')).toBe('');
   });
+
+  it('creates SVG elements in the SVG namespace, nested, with classes and attributes, and lets them take CSS custom properties', () => {
+    installObsidianDomHelpers();
+    const holder = document.createElement('div');
+
+    const svg = holder.createSvg('svg', { cls: ['graph', 'wide'], attr: { width: 14, 'aria-hidden': 'true', missing: null } });
+    const path = svg.createSvg('path', 'edge');
+    path.setCssProps({ '--mgit-branch-colour': '#3b82f6' });
+
+    expect(svg.namespaceURI).toBe('http://www.w3.org/2000/svg');
+    expect(svg.parentElement).toBe(holder);
+    expect(svg.getAttribute('class')).toBe('graph wide');
+    expect(svg.getAttribute('width')).toBe('14');
+    expect(svg.hasAttribute('missing')).toBe(false);
+    expect(path.parentNode).toBe(svg);
+    expect(path.getAttribute('class')).toBe('edge');
+    expect(path.style.getPropertyValue('--mgit-branch-colour')).toBe('#3b82f6');
+  });
 });

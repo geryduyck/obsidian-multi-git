@@ -38,8 +38,11 @@ export interface BranchServiceOptions {
   colours?: BranchColourService;
 }
 
-/** Where a new branch starts: at the commit HEAD is on, at a local branch, or at a branch of the remote. */
-export type StartPoint = { type: 'head' } | { type: 'local'; name: string } | { type: 'remote'; remote: string; name: string };
+/**
+ * Where a new branch starts: at the commit HEAD is on, at a local branch, at a branch of the remote, or at one commit of the
+ * history (`sha`, a commit id as shown in the History tab).
+ */
+export type StartPoint = { type: 'head' } | { type: 'local'; name: string } | { type: 'remote'; remote: string; name: string } | { type: 'commit'; sha: string };
 
 /** Main (the default branch) and the branch you are on cannot be deleted, and main cannot be renamed. */
 export class BranchProtectedError extends Error {
@@ -406,6 +409,13 @@ export class BranchService {
 
   private async resolveStart(runner: GitCommandRunner, start: StartPoint): Promise<string> {
     if (start.type === 'head') return 'HEAD';
+    if (start.type === 'commit') {
+      // Only a commit id gets through: anything else could be read as an option by git.
+      if (!/^[0-9a-f]{7,64}$/i.test(start.sha)) throw new Error(`"${start.sha}" is not a commit id.`);
+      const commit = await this.quiet(runner, ['rev-parse', '-q', '--verify', `${start.sha}^{commit}`]);
+      if (commit === '') throw new Error(`The commit "${start.sha.slice(0, 7)}" was not found.`);
+      return commit;
+    }
     const ref = start.type === 'local' ? `refs/heads/${start.name}` : `refs/remotes/${start.remote}/${start.name}`;
     if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', ref])) === '') throw new Error(`The branch "${start.name}" was not found.`);
     return ref;

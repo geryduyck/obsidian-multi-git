@@ -8,6 +8,7 @@ import { BranchChip } from './BranchChip';
 import { BranchesPanel } from './BranchesPanel';
 import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
 import { ConflictBanner, ConflictStrip } from './ConflictBanner';
+import { HistoryPanel } from './HistoryPanel';
 import { RepoSelector } from './RepoSelector';
 import { ReviewsPanel } from './ReviewsPanel';
 import type { SidebarHost } from './SidebarHost';
@@ -21,7 +22,7 @@ interface Part {
 
 /**
  * The content of the Multi Git view: the header (repository dropdown, branch chip, sync buttons),
- * the tab strip with its four panels (the History tab is still a placeholder), or a full-panel message when there is no repository to show.
+ * the tab strip with its four panels, or a full-panel message when there is no repository to show.
  * It rebuilds itself when the list of repositories changes.
  */
 export class Sidebar {
@@ -32,6 +33,7 @@ export class Sidebar {
   private panels = new Map<TabId, HTMLElement>();
   private tabs: TabBar | null = null;
   private changesPanel: ChangesPanel | null = null;
+  private history: HistoryPanel | null = null;
   private strip: ConflictStrip | null = null;
   /** How the Changes tab lists its files. Kept here so a rebuild of the sidebar does not reset it. */
   private changesLayout: ChangesLayout = 'flat';
@@ -80,6 +82,7 @@ export class Sidebar {
     this.panels = new Map();
     this.tabs = null;
     this.changesPanel = null;
+    this.history = null;
     this.strip = null;
     this.root.empty();
   }
@@ -108,6 +111,7 @@ export class Sidebar {
 
     const tabs = new TabBar(this.root, this.host.getActiveTab(), (tab) => {
       this.showPanel(tab);
+      this.history?.setVisible(tab === 'history');
       this.strip?.setTab(tab);
       this.host.setActiveTab(tab);
     });
@@ -168,38 +172,19 @@ export class Sidebar {
       : null;
     reviewsElement?.addClass('mgit-panel--fill');
 
+    // The History tab reads nothing while another tab is in front: it catches up when it is shown.
+    const historyElement = this.panels.get('history');
+    const history = historyElement ? new HistoryPanel(historyElement, this.host, { visible: tabs.activeTab === 'history' }) : null;
+    historyElement?.addClass('mgit-panel--fill');
+    this.history = history;
+
     this.parts.push(selector, branch, counters, sync, tabs, strip);
     if (banner) this.parts.push(banner);
     if (changes) this.parts.push(changes);
     if (branches) this.parts.push(branches);
+    if (history) this.parts.push(history);
     if (reviews) this.parts.push(reviews);
-    this.parts.push(this.fillPlaceholders());
     void this.host.store.refreshSelected();
-  }
-
-  /**
-   * The History tab has no content yet. It says what it will hold, or, in a repository
-   * without commits, that the first commit comes first (functional plan 4.3).
-   */
-  private fillPlaceholders(): Part {
-    const { store } = this.host;
-    const targets = (['history'] as const).flatMap((id) => {
-      const panel = this.panels.get(id);
-      return panel ? [{ id, el: panel.createDiv({ cls: 'mgit-panel__empty' }) }] : [];
-    });
-    const update = (): void => {
-      const id = store.selectedRepoId;
-      const state = id === null ? undefined : store.getState(id);
-      const noCommits = state?.summary?.noCommits === true;
-      for (const target of targets) target.el.setText(noCommits ? STRINGS.panels.noCommits : STRINGS.panels[target.id]);
-    };
-    const stops = [store.on('statusChanged', update), store.on('selectionChanged', update)];
-    update();
-    return {
-      destroy: () => {
-        for (const stop of stops) stop();
-      },
-    };
   }
 
   /**

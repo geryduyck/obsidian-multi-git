@@ -19,6 +19,8 @@ export interface CreateBranchModel {
   otherBranches: readonly string[];
   /** Branches of the remote that can be a start point. */
   remoteBranches: readonly { remote: string; name: string }[];
+  /** One commit of the history to start from (the History tab, "Create branch from here"). It is the first choice and preselected. */
+  commit?: { sha: string; subject: string };
   /** Number of files with uncommitted changes: they move to the new branch. */
   changeCount: number;
   palette: readonly string[];
@@ -141,7 +143,7 @@ export class CreateBranchModal extends BaseModal {
     if (this.createButton) this.createButton.disabled = !this.isValid();
   }
 
-  /** Main first (the default), then the current branch, then every other branch. */
+  /** The commit that was asked for (when there is one), then main (the default), the current branch, and every other branch. */
   private fillStarts(select: HTMLSelectElement): void {
     const text = STRINGS.createBranch;
     const { model } = this;
@@ -152,6 +154,7 @@ export class CreateBranchModal extends BaseModal {
       parent.createEl('option', { text: label, attr: { value } });
     };
 
+    if (model.commit) add(select, text.startCommit(model.commit.sha.slice(0, 7), model.commit.subject), { type: 'commit', sha: model.commit.sha });
     const main = model.defaultBranch;
     if (main !== null) add(select, text.startMain(main), { type: 'local', name: main });
     if (model.currentBranch !== null && model.currentBranch !== main) add(select, text.startCurrent(model.currentBranch), { type: 'head' });

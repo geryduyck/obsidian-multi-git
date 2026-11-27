@@ -5,6 +5,14 @@ export function nameStatusArgs(range: string): string[] {
   return ['diff', '--name-status', '-z', '-M', range];
 }
 
+/**
+ * The files one commit changed. A merge has no diff of its own, so it is compared with its first parent (`firstParent`); a root
+ * commit (`firstParent` is null) is compared with nothing, so all its files are new.
+ */
+export function commitFilesArgs(sha: string, firstParent: string | null): string[] {
+  return ['diff-tree', '--no-commit-id', '--name-status', '-z', '-r', '-M', '--root', ...(firstParent === null ? [sha] : [firstParent, sha])];
+}
+
 /** What a status letter of `git diff --name-status` means. Letters git adds in the future count as a modification. */
 function kindOf(letter: string): FileChange['kind'] {
   switch (letter) {

@@ -12,6 +12,7 @@ import { BranchService } from './core/services/BranchService';
 import { ChangesService } from './core/services/ChangesService';
 import { ConflictService } from './core/services/ConflictService';
 import { DiffService } from './core/services/DiffService';
+import { GraphService } from './core/services/GraphService';
 import { MergeFlow } from './core/services/MergeFlow';
 import { MergeService } from './core/services/MergeService';
 import { ParkedChangesService } from './core/services/ParkedChangesService';
@@ -64,6 +65,7 @@ export default class MultiGitPlugin extends Plugin {
   private repoStore!: RepoStore;
   private changes!: ChangesService;
   private diffService!: DiffService;
+  private graphService!: GraphService;
   private colours!: BranchColourService;
   private branchService!: BranchService;
   private pendingSwitch!: PendingSwitch;
@@ -123,6 +125,7 @@ export default class MultiGitPlugin extends Plugin {
       beforeWorkingTreeChange: (repo) => editorFlush.saveOpenFilesIn(repo),
     });
     this.diffService = new DiffService(this.repoStore);
+    this.graphService = new GraphService(this.repoStore);
 
     this.colours = new BranchColourService({
       storage: {
@@ -552,6 +555,7 @@ export default class MultiGitPlugin extends Plugin {
       createBranch: () => {
         void this.branchActions.createBranch();
       },
+      copyText: (text) => navigator.clipboard.writeText(text),
       branchActions: this.branchActions,
       merge: this.mergeActions,
       reviews: this.reviewActions,
@@ -559,6 +563,16 @@ export default class MultiGitPlugin extends Plugin {
       pendingSwitch: this.pendingSwitch,
       sync: this.syncActions,
       conflicts: this.conflictActions,
+      history: {
+        open: (repoId, options) =>
+          this.graphService.open(repoId, {
+            scope: options.scope,
+            pageSize: this.dataStore.settings.historyPageSize,
+            main: this.repoStore.getState(repoId)?.defaultBranch ?? null,
+          }),
+        details: (repoId, sha) => this.graphService.details(repoId, sha),
+        files: (repoId, commit) => this.graphService.files(repoId, commit),
+      },
       getRemoteName: () => this.dataStore.settings.remoteName,
     };
   }

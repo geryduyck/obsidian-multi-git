@@ -1,0 +1,374 @@
+/*
+ * History tab: the toolbar, the windowed list of commits (a graph cell, ref chips, the subject, the author and the date) and the
+ * details of the selected commit. Rows are 28 px high and placed by their index (--mgit-row-index), so only the rows that can be
+ * seen need to be in the page. --mgit-lane-width and --mgit-row-height must match LANE_WIDTH and ROW_HEIGHT in ui/sidebar/graphSvg.ts.
+ */
+
+.mgit-history {
+  --mgit-row-height: 28px;
+  --mgit-lane-width: 14px;
+
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mgit-history__toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+}
+
+.mgit-history__toolbar[hidden],
+.mgit-history__message[hidden],
+.mgit-history__scroll[hidden] {
+  display: none;
+}
+
+.mgit-history__filter {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mgit-history__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mgit-history__message {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mgit-history__message .mgit-history__retry {
+  margin: 0 var(--size-4-3);
+}
+
+.mgit-history__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mgit-history__list {
+  position: relative;
+  height: calc(var(--mgit-history-rows, 0) * var(--mgit-row-height));
+}
+
+.mgit-history__sentinel {
+  height: 1px;
+}
+
+.mgit-history__footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* Rows */
+
+.mgit-history-row {
+  position: absolute;
+  top: calc(var(--mgit-row-index, 0) * var(--mgit-row-height));
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  height: var(--mgit-row-height);
+  padding-right: var(--size-4-2);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.mgit-history-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.mgit-history-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.mgit-history-row--selected,
+.mgit-history-row--selected:hover {
+  background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+}
+
+.mgit-history-row__graph {
+  flex: 0 0 auto;
+  width: calc(var(--mgit-graph-lanes, 1) * var(--mgit-lane-width));
+  height: var(--mgit-row-height);
+  overflow: hidden;
+}
+
+.mgit-graph {
+  display: block;
+}
+
+.mgit-graph__edge {
+  fill: none;
+  stroke: var(--mgit-branch-colour, var(--mgit-main-colour));
+  stroke-linecap: round;
+  stroke-width: 2px;
+}
+
+.mgit-graph__node {
+  fill: var(--mgit-branch-colour, var(--mgit-main-colour));
+  stroke: var(--background-primary);
+  stroke-width: 2px;
+}
+
+/* A review note is a message, not work: a ring instead of a dot. */
+.mgit-graph__node--review {
+  fill: var(--background-primary);
+  stroke: var(--mgit-branch-colour, var(--mgit-main-colour));
+}
+
+.mgit-history-row__body {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--size-4-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mgit-history-row__refs {
+  display: flex;
+  flex: 0 1 auto;
+  gap: var(--size-2-1);
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+}
+
+.mgit-history-row__subject {
+  flex: 1 1 0;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-history-row__author {
+  flex: 0 1 auto;
+  max-width: 25%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-history-row__date {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+/* In a narrow sidebar the author gives way: it is in the tooltip and in the details. */
+@container mgit (max-width: 380px) {
+  .mgit-history-row__author {
+    display: none;
+  }
+}
+
+/* Review notes */
+
+.mgit-history-row__review {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-2-1);
+  padding: 0 var(--size-4-1);
+  background: var(--background-modifier-hover);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.mgit-history-row__review-icon {
+  display: flex;
+}
+
+.mgit-history-row__review--changes-requested {
+  background: color-mix(in srgb, var(--color-orange) 20%, transparent);
+}
+
+.mgit-history-row__review--approved {
+  background: color-mix(in srgb, var(--color-green) 20%, transparent);
+}
+
+/* Ref chips: local branches in their colour, remote branches muted, tags and HEAD */
+
+.mgit-ref {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--size-2-1);
+  min-width: 0;
+  padding: 0 var(--size-4-1);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.mgit-ref__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mgit-ref__icon {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.mgit-ref--local {
+  border-color: color-mix(in srgb, var(--mgit-branch-colour, var(--mgit-main-colour)) 70%, transparent);
+}
+
+.mgit-ref--remote,
+.mgit-ref--more {
+  background: var(--background-modifier-hover);
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.mgit-ref--tag {
+  color: var(--text-muted);
+}
+
+.mgit-ref--head {
+  border-color: var(--interactive-accent);
+  font-weight: var(--font-semibold);
+}
+
+/* Details of a commit */
+
+.mgit-commit-details {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  max-height: 55%;
+  overflow-y: auto;
+  background: var(--background-secondary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.mgit-commit-details[hidden] {
+  display: none;
+}
+
+.mgit-commit-details__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+}
+
+.mgit-commit-details__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.mgit-commit-details__subject {
+  min-width: 0;
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+  overflow-wrap: anywhere;
+}
+
+.mgit-commit-details__meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit-details__line {
+  overflow-wrap: anywhere;
+}
+
+.mgit-commit-details__hashline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1) var(--size-4-2);
+}
+
+.mgit-commit-details__hash {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mgit-commit-details__review {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit-details__body {
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.mgit-commit-details__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+}
+
+.mgit-commit-details__button {
+  height: auto;
+  padding: var(--size-2-1) var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit-details__button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.mgit-commit-details__heading {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.mgit-commit-details__hint,
+.mgit-commit-details__status {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit-details__files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+
+.mgit-commit-details__files .mgit-file {
+  padding-inline: 0;
+}

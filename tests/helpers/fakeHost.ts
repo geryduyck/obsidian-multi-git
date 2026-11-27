@@ -2,10 +2,11 @@ import type { RemoteBranch, RepoInfo } from '../../src/core/repo/types';
 import type { ChangesApi } from '../../src/core/services/ChangesService';
 import type { ConflictFileInfo } from '../../src/core/services/ConflictService';
 import type { DiffRequest } from '../../src/core/services/DiffService';
+import { type CommitDetails, type CommitFiles, type GraphCommit, GraphSession } from '../../src/core/services/GraphService';
 import type { ReviewDetails, ReviewList } from '../../src/core/services/ReviewService';
 import type { SyncActivity } from '../../src/core/services/SyncService';
 import type { ConfirmOptions, ConfirmResult } from '../../src/ui/modals/ConfirmModal';
-import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, MergeApi, PendingSwitchApi, ReviewsApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
+import type { BranchActionsApi, BranchColoursApi, ChangesSettings, ConflictsApi, HistoryApi, MergeApi, PendingSwitchApi, ReviewsApi, SidebarHost, SyncApi } from '../../src/ui/sidebar/SidebarHost';
 
 /** The Changes-tab members of a `SidebarHost`, with everything recorded. Spread it into a host and use the recorders in assertions. */
 export interface FakeChangesHost {
@@ -26,6 +27,8 @@ export interface FakeChangesHost {
     | 'pendingSwitch'
     | 'sync'
     | 'conflicts'
+    | 'history'
+    | 'copyText'
     | 'getRemoteName'
   >;
   /** Branch actions that were asked for, in call order: `switch:feature/x`, `create:project`, `delete:feature/x`, ... */
@@ -40,6 +43,34 @@ export interface FakeChangesHost {
   reviewDetails: Record<string, ReviewDetails>;
   /** Makes the next `reviews.list` call fail. */
   reviewListFails: boolean;
+  /**
+   * What the History tab reads. `commits` is what `git log --all` would give (newest first, a commit before its parents), the
+   * pages are cut from it by the real `GraphSession` (so the layout is the real one). `currentCommits` is the same for "Current
+   * branch only" (`commits` when null).
+   */
+  history: {
+    commits: GraphCommit[];
+    currentCommits: GraphCommit[] | null;
+    pageSize: number;
+    /** `open:project:all`, `page:project:<skip>:<limit>`, `details:project:<sha>`, `files:project:<sha>` in call order. */
+    calls: string[];
+    /** Details by commit id. A commit without an entry gets plain details made from the commit. */
+    details: Record<string, CommitDetails>;
+    /** Files by commit id. A commit without an entry has no files. */
+    files: Record<string, CommitFiles>;
+    /** Makes every read of a page fail while true. */
+    pagesFail: boolean;
+    /** Makes the reads of a page after the first one fail while true. */
+    laterPagesFail: boolean;
+    detailsFail: boolean;
+    filesFail: boolean;
+    /** Every session that was opened, in order. */
+    sessions: GraphSession[];
+  };
+  /** What was put on the clipboard. */
+  copied: string[];
+  /** Makes copying fail. */
+  copyFails: boolean;
   /** Colours by branch name (`colourOf`). Branches without an entry have the neutral colour. */
   colours: Record<string, string>;
   /** The switch that waits for a commit, as the panel sees it. Set it and call `pendingChanged()`. */
@@ -85,6 +116,21 @@ export function createFakeChangesHost(): FakeChangesHost {
     reviewDetails: {},
     reviewListFails: false,
     colours: {},
+    history: {
+      commits: [],
+      currentCommits: null,
+      pageSize: 200,
+      calls: [],
+      details: {},
+      files: {},
+      pagesFail: false,
+      laterPagesFail: false,
+      detailsFail: false,
+      filesFail: false,
+      sessions: [],
+    },
+    copied: [],
+    copyFails: false,
     pending: null,
     pendingChanged: () => {
       for (const listener of [...pendingListeners]) listener();
@@ -141,8 +187,8 @@ export function createFakeChangesHost(): FakeChangesHost {
       fake.branchCalls.push(`checkout:${branch.remote}/${branch.name}`);
       return Promise.resolve();
     },
-    createBranch: (id) => {
-      fake.branchCalls.push(`create:${id ?? ''}`);
+    createBranch: (id, options) => {
+      fake.branchCalls.push(`create:${id ?? ''}${options?.from ? `@${options.from.sha}` : ''}`);
       return Promise.resolve();
     },
     renameBranch: (_id, branch) => {
@@ -190,6 +236,44 @@ export function createFakeChangesHost(): FakeChangesHost {
   const colours: BranchColoursApi = {
     colourOf: (_id, branch) => (branch === null ? null : (fake.colours[branch] ?? null)),
     colourOfRemote: (_id, ref) => fake.colours[ref.slice(ref.indexOf('/') + 1)] ?? null,
+  };
+  const history: HistoryApi = {
+    open: (id, options) => {
+      fake.history.calls.push(`open:${id}:${options.scope}`);
+      const all = options.scope === 'current' ? (fake.history.currentCommits ?? fake.history.commits) : fake.history.commits;
+      const session = new GraphSession(
+        (skip, limit) => {
+          fake.history.calls.push(`page:${id}:${skip}:${limit}`);
+          if (fake.history.pagesFail || (fake.history.laterPagesFail && skip > 0)) return Promise.reject(new Error('git failed'));
+          return Promise.resolve(all.slice(skip, skip + limit));
+        },
+        { pageSize: fake.history.pageSize, main: 'main' },
+      );
+      fake.history.sessions.push(session);
+      return session;
+    },
+    details: (id, sha) => {
+      fake.history.calls.push(`details:${id}:${sha}`);
+      if (fake.history.detailsFail) return Promise.reject(new Error('git failed'));
+      const found = fake.history.details[sha];
+      if (found) return Promise.resolve(found);
+      const commit = [...fake.history.commits, ...(fake.history.currentCommits ?? [])].find((entry) => entry.sha === sha);
+      return Promise.resolve({
+        sha,
+        parents: commit?.parents ?? [],
+        authorName: commit?.authorName ?? '',
+        authorEmail: commit?.authorEmail ?? '',
+        at: commit?.at ?? 0,
+        subject: commit?.subject ?? '',
+        body: '',
+        review: null,
+      });
+    },
+    files: (id, commit) => {
+      fake.history.calls.push(`files:${id}:${commit.sha}`);
+      if (fake.history.filesFail) return Promise.reject(new Error('git failed'));
+      return Promise.resolve(fake.history.files[commit.sha] ?? { base: commit.parents[0] ?? null, merge: commit.parents.length > 1, files: [] });
+    },
   };
   const pendingSwitch: PendingSwitchApi = {
     get: () => fake.pending,
@@ -261,6 +345,12 @@ export function createFakeChangesHost(): FakeChangesHost {
     reviews,
     colours,
     pendingSwitch,
+    history,
+    copyText: (text) => {
+      if (fake.copyFails) return Promise.reject(new Error('no clipboard'));
+      fake.copied.push(text);
+      return Promise.resolve();
+    },
     getRemoteName: () => 'origin',
     changes,
     getChangesSettings: () => fake.settings,

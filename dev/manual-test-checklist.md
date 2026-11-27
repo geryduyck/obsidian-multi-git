@@ -88,3 +88,15 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - "Request review" from the row menu (also for a branch you are not on), the chip and the command palette; with staged files confirm they are not in the note.
 - Missing `user.email` message; no-remote state; real credentials when pushing a note over HTTPS or ssh.
 
+### M8
+
+- History tab in light and dark themes: lane lines and neutral main, chip colours, HEAD marker, review ring. The 28 px row height and the lane alignment of the graph cell look right.
+- Narrow sidebar: author hides below 380 px container width; long branch names and many chips fold to "+n".
+- Scroll a real repo with thousands of commits: smooth scrolling, the next page loads before the end, "start of the history" footer. A tab hidden and shown again keeps its scroll position.
+- Details panel docking (55% max height), Escape and focus return, the keyboard menu key opens the context menu.
+- "Create branch from here": commit preselected, uncommitted changes carry along, a clash shows the failure notice. "Copy commit hash" reaches the real clipboard.
+- A file in the details opens the diff tab (merge, root, rename, binary commits).
+- Review notes from a second clone show the icon and label.
+- A fetch, commit or switch outside Obsidian refreshes the list and keeps the selected commit. Tags created in a terminal appear after the next reload.
+- Settings: History page size row.
+

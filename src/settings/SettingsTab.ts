@@ -3,7 +3,15 @@ import { type App, type Plugin, PluginSettingTab, type Setting, type SettingDefi
 import type { GitCheck, GitEnvironment } from '../core/git/GitEnvironment';
 import { STRINGS } from '../ui/strings';
 import type { DataStore } from './DataStore';
-import { formatDefaultBranchLines, MAX_SCAN_DEPTH, MIN_SCAN_DEPTH, parseDefaultBranchLines, type PluginSettings } from './types';
+import {
+  formatDefaultBranchLines,
+  MAX_HISTORY_PAGE_SIZE,
+  MAX_SCAN_DEPTH,
+  MIN_HISTORY_PAGE_SIZE,
+  MIN_SCAN_DEPTH,
+  parseDefaultBranchLines,
+  type PluginSettings,
+} from './types';
 
 /** What the settings tab needs from the plugin. */
 export interface SettingsTabHost {
@@ -121,6 +129,26 @@ export class SettingsTab extends PluginSettingTab {
           },
         ],
       },
+      {
+        type: 'group',
+        heading: text.groupHistory,
+        items: [
+          {
+            name: text.historyPageSize.name,
+            desc: text.historyPageSize.desc,
+            control: {
+              type: 'number',
+              key: 'historyPageSize',
+              defaultValue: 200,
+              min: MIN_HISTORY_PAGE_SIZE,
+              max: MAX_HISTORY_PAGE_SIZE,
+              step: 10,
+              validate: (value: number) =>
+                Number.isInteger(value) && value >= MIN_HISTORY_PAGE_SIZE && value <= MAX_HISTORY_PAGE_SIZE ? undefined : text.historyPageSize.invalid,
+            },
+          },
+        ],
+      },
     ];
   }
 
@@ -147,6 +175,8 @@ export class SettingsTab extends PluginSettingTab {
         return settings.confirmDiscard;
       case 'askStageAllOnCommit':
         return settings.askStageAllOnCommit;
+      case 'historyPageSize':
+        return settings.historyPageSize;
       default:
         return undefined;
     }
@@ -183,6 +213,9 @@ export class SettingsTab extends PluginSettingTab {
         break;
       case 'askStageAllOnCommit':
         if (typeof value === 'boolean') data.updateSettings({ askStageAllOnCommit: value });
+        break;
+      case 'historyPageSize':
+        if (typeof value === 'number' && Number.isFinite(value)) data.updateSettings({ historyPageSize: value });
         break;
       default:
         break;
