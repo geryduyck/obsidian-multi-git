@@ -6,3 +6,17 @@
 
 /* Base */
 @import url("./base/view.css");
+
+/* Shared building blocks */
+@import url("./shared/dot.css");
+@import url("./shared/chip.css");
+@import url("./shared/popover.css");
+@import url("./shared/icon-button.css");
+
+/* Sidebar */
+@import url("./sidebar/header.css");
+@import url("./sidebar/tabs.css");
+@import url("./sidebar/states.css");
+
+/* Settings */
+@import url("./settings/status.css");

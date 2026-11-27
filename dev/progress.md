@@ -14,7 +14,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | Milestone | Status |
 |---|---|
 | M0 Scaffolding and gates | done |
-| M1 Environment, discovery, repo selection | not started |
+| M1 Environment, discovery, repo selection | done |
 | M2 Changes tab | not started |
 | M3 Branches | not started |
 | M4 Sync | not started |
@@ -33,11 +33,21 @@ None yet.
 
 ## M0: scaffolding and gates
 - Status: done
-- Commit: M0 commit on `main` (see `git log`)
+- Commit: 12ada3a
 - Summary: npm project with pinned dependencies, TypeScript strict, esbuild (merge bundled, Obsidian packages external), ESLint with obsidianmd rules, Vitest with obsidian stub and real-git fixtures (`createCollaboration()`), CSS build, safety gate, test-vault generator and dev copy step. Plugin shell registers the `multi-git-sidebar` view, ribbon icon and `multi-git:open` command.
 - Main files: package.json, esbuild.config.mjs, eslint.config.mjs, vitest.config.ts, src/main.ts, src/ui/sidebar/MultiGitView.ts, src/settings/SettingsTab.ts, tests/helpers/gitFixtures.ts, scripts/check-safety.mjs, scripts/make-test-vault.mjs
 - Tests: 241 in 14 files (far more than M0 needed, mostly tooling tests), all gates green: yes (run by the orchestrator)
 - Fix rounds: 1 hardening pass on verifier minor findings, verifier verdict: PASS
 - Deviations: decisions.md #1 to #9
 - Known issues: safety check is regex based (not a tokeniser), so unusual spellings of forbidden git commands could slip through; deleted-test check only sees changes against HEAD (a deletion already committed is not flagged). The "no console / no innerHTML" rules are also enforced by ESLint.
+
+## M1: environment, discovery, repo selection
+- Status: done
+- Commit: M1 commit on `main` (see `git log`)
+- Summary: GitEnvironment (login-shell PATH, non-interactive env), GitRunner, OperationQueue, GitError mapping, paths, RepoDiscovery (multi and single mode), RepoStore with events, DataStore with migration; sidebar header (RepoSelector, branch chip placeholder, sync buttons disabled, tab strip, overflow menu), settings, FP 4.3 states, rescan command.
+- Main files: src/core/git/*, src/core/discovery/RepoDiscovery.ts, src/core/repo/RepoStore.ts, src/core/paths.ts, src/settings/*, src/shared/*, src/ui/sidebar/*
+- Tests: +182 (423 total), all gates green: yes (run by the orchestrator, quick review only, no verifier by decision #10)
+- Fix rounds: 0
+- Deviations: decisions.md #11
+- Known issues: for M4: `GIT_SSH_COMMAND=ssh -o BatchMode=yes` overrides the user's `core.sshCommand`; Git Credential Manager may still show a UI despite `GIT_TERMINAL_PROMPT=0` (consider `GCM_INTERACTIVE=never`). A login shell whose start-up file hangs delays the first git lookup by up to 10 s. Real Obsidian `Setting`/`Menu` rendering is only covered by the stub.
 

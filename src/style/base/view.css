@@ -1,14 +1,27 @@
 /* Sidebar shell */
 
+/*
+ * The content area of a sidebar leaf has its own padding: the sidebar uses the full width.
+ * The class is doubled so that this rule wins over the application's rule of one class.
+ */
+.mgit-view.mgit-view {
+  padding: 0;
+}
+
 .mgit-root {
+  /* Until branches have colours, every repository shows main's neutral colour. */
+  --mgit-main-colour: var(--text-faint);
+
+  /* The tab labels hide when the sidebar is narrow (container query in sidebar/tabs.css). */
+  container-name: mgit;
+  container-type: inline-size;
+
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
 
-.mgit-placeholder {
-  padding: var(--size-4-3);
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
+.mgit-hidden {
+  display: none !important;
 }

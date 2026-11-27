@@ -3,11 +3,26 @@ import type { App } from 'obsidian';
 import { describe, expect, it } from 'vitest';
 
 import { VIEW_TYPE_SIDEBAR } from '../../src/constants';
+import type { GitEnvironment } from '../../src/core/git/GitEnvironment';
 import MultiGitPlugin from '../../src/main';
+import { createFakeGitEnvironment } from '../helpers/fakeGit';
+import { createSandbox } from '../helpers/gitFixtures';
 import { readManifest } from '../helpers/pluginManifest';
-import { type App as StubApp, createStubApp, installObsidianDomHelpers, type ItemView as StubItemView } from '../stubs/obsidian';
+import {
+  type App as StubApp,
+  createStubApp,
+  installObsidianDomHelpers,
+  type ItemView as StubItemView,
+  type Plugin as StubPlugin,
+} from '../stubs/obsidian';
 
 const manifest = readManifest();
+
+class TestPlugin extends MultiGitPlugin {
+  protected override createEnvironment(): GitEnvironment {
+    return createFakeGitEnvironment();
+  }
+}
 
 describe('obsidian stub (jsdom environment)', () => {
   it('patches real elements with the Obsidian helpers, and can do so repeatedly', () => {
@@ -33,15 +48,29 @@ describe('obsidian stub (jsdom environment)', () => {
   });
 
   it('renders the Multi Git view into a real DOM', async () => {
-    const app: StubApp = createStubApp();
-    const plugin = new MultiGitPlugin(app as unknown as App, manifest);
+    const sandbox = createSandbox();
+    const app: StubApp = createStubApp(sandbox.root);
+    const plugin = new TestPlugin(app as unknown as App, manifest);
     plugin.load();
+    await (plugin as unknown as StubPlugin).loadResult;
+    await plugin.initialScan;
 
     await plugin.activateView();
 
     const view = app.workspace.getLeavesOfType(VIEW_TYPE_SIDEBAR)[0]?.view as unknown as StubItemView;
     const root = view.contentEl.querySelector('.mgit-root');
     expect(root).not.toBeNull();
-    expect(root?.querySelector('.mgit-placeholder')?.textContent).toBe('Your repositories will appear here.');
+    expect(root?.querySelector('.mgit-state')?.textContent).toContain('No repositories found in this vault');
+  });
+
+  it('applies CSS custom properties through setCssProps and removes them again with an empty value', () => {
+    installObsidianDomHelpers();
+    const dot = document.createElement('span');
+
+    dot.setCssProps({ '--mgit-branch-colour': '#3b82f6' });
+    expect(dot.style.getPropertyValue('--mgit-branch-colour')).toBe('#3b82f6');
+
+    dot.setCssProps({ '--mgit-branch-colour': '' });
+    expect(dot.style.getPropertyValue('--mgit-branch-colour')).toBe('');
   });
 });

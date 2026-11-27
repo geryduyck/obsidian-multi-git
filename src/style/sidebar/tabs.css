@@ -1,0 +1,80 @@
+/* Tab strip and panels */
+
+.mgit-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: var(--size-4-1) var(--size-4-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mgit-tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-1);
+  min-width: 0;
+  height: auto;
+  padding: var(--size-4-1) var(--size-4-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.mgit-tab:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.mgit-tab:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.mgit-tab--active {
+  box-shadow: inset 0 -2px 0 var(--interactive-accent);
+  color: var(--text-normal);
+}
+
+.mgit-tab__icon {
+  display: flex;
+}
+
+.mgit-tab__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Below 300 px the labels give way to the icons. They stay in the page for screen readers. */
+@container mgit (max-width: 300px) {
+  .mgit-tab__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+.mgit-panels {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mgit-panel[hidden] {
+  display: none;
+}
+
+.mgit-panel__empty {
+  padding: var(--size-4-4) var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}

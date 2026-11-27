@@ -1,0 +1,17 @@
+/* Colour dot and the "uncommitted changes" dot */
+
+.mgit-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mgit-branch-colour, var(--mgit-main-colour));
+}
+
+.mgit-dirty {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-orange);
+}

@@ -13,3 +13,13 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Settings, Community plugins, Multi Git shows the placeholder row.
 - Light and dark themes: the placeholder text is muted and legible.
 
+### M1
+
+- Open a vault with several repos: repo dropdown shows colour dot, name, muted path, branch and dirty dot; opaque popover over the tabs; light and dark themes.
+- Resize the sidebar below 300 px: tab and sync labels become icon-only, names on hover.
+- Keyboard only: Tab to the chip, Down opens, arrows/Home/End move, Enter picks, Escape returns focus. With more than 7 repos the filter field takes focus.
+- Start Obsidian from the Dock (not a terminal): git is still found. Set a wrong git path in Settings and press Test.
+- Settings: folder row only in single mode, exclusions text area, depth validation, git row with status line.
+- States: git missing, vault root is a repo ("Switch to single mode"), single path not a repo, no repos found (Rescan), selected repo folder deleted then Rescan shows a notice.
+- Overflow menu: Rescan, Open repository folder in the file manager, Settings. Command palette "Rescan repositories" shows "Found N repositories". Last selected repo and tab survive a restart.
+

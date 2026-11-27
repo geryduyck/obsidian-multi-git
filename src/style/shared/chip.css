@@ -1,0 +1,68 @@
+/* Toolbar chip: the full-width button of the repository and branch selectors */
+
+.mgit-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: var(--size-4-1) var(--size-4-2);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mgit-chip:hover:not(.mgit-chip--static) {
+  background: var(--background-modifier-hover);
+}
+
+.mgit-chip:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.mgit-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mgit-chip--static {
+  cursor: default;
+}
+
+.mgit-chip__icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.mgit-chip__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-chip__detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-chip__chevron {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-muted);
+}

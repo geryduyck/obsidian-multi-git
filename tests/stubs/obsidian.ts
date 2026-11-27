@@ -34,6 +34,8 @@ export class StubElement {
   readonly children: StubElement[] = [];
   readonly classes = new Set<string>();
   readonly attributes = new Map<string, string>();
+  /** CSS custom properties set through `setCssProps`. */
+  readonly cssProps = new Map<string, string>();
   parent: StubElement | null = null;
   text = '';
 
@@ -91,6 +93,13 @@ export class StubElement {
     else this.attributes.set(name, String(value));
   }
 
+  setCssProps(props: Record<string, string>): void {
+    for (const [name, value] of Object.entries(props)) {
+      if (value === '') this.cssProps.delete(name);
+      else this.cssProps.set(name, value);
+    }
+  }
+
   /** All text of this element and its descendants, in document order. */
   getText(): string {
     return [this.text, ...this.children.map((child) => child.getText())].filter(Boolean).join(' ');
@@ -118,6 +127,7 @@ type ElementHelpers = {
   hasClass(this: HTMLElement, name: string): boolean;
   setText(this: HTMLElement, text: string): void;
   setAttr(this: HTMLElement, name: string, value: string | number | boolean | null): void;
+  setCssProps(this: HTMLElement, props: Record<string, string>): void;
 };
 
 const domHelpers: ElementHelpers = {
@@ -159,6 +169,9 @@ const domHelpers: ElementHelpers = {
   setAttr(name, value) {
     if (value === null) this.removeAttribute(name);
     else this.setAttribute(name, String(value));
+  },
+  setCssProps(props) {
+    for (const [name, value] of Object.entries(props)) this.style.setProperty(name, value);
   },
 };
 
@@ -222,11 +235,13 @@ export class Component {
   private loaded = false;
   private readonly children: Component[] = [];
   private readonly cleanups: (() => void)[] = [];
+  /** What the last `onload()` returned, as a promise, so a test can wait for an async `onload`. Stub detail. */
+  loadResult: Promise<void> = Promise.resolve();
 
   load(): void {
     if (this.loaded) return;
     this.loaded = true;
-    void this.onload();
+    this.loadResult = Promise.resolve(this.onload());
     for (const child of this.children) child.load();
   }
 
@@ -402,6 +417,9 @@ export class FileSystemAdapter {
 }
 
 export class Vault extends Events {
+  /** Obsidian's configuration folder. Stub detail: it is the default name. */
+  readonly configDir: string = ['.', 'obsidian'].join('');
+
   constructor(
     readonly adapter: FileSystemAdapter,
     private readonly name = 'stub-vault',
@@ -581,6 +599,19 @@ export abstract class PluginSettingTab {
     return [];
   }
 
+  getControlValue(_key: string): unknown {
+    return undefined;
+  }
+
+  setControlValue(_key: string, _value: unknown): void | Promise<void> {}
+
+  /** Re-evaluates `visible` and `disabled` predicates. Counted so tests can see it ran. Stub detail. */
+  refreshes = 0;
+
+  refreshDomState(): void {
+    this.refreshes += 1;
+  }
+
   display(): void {}
 
   hide(): void {}
@@ -631,6 +662,156 @@ export class Modal {
   onOpen(): void {}
 
   onClose(): void {}
+}
+
+/** A text field of a `Setting`. `type()` is the test's way of typing into it. Stub detail. */
+export class TextComponent {
+  value = '';
+  placeholder = '';
+  private changeCallback: ((value: string) => unknown) | null = null;
+
+  setPlaceholder(placeholder: string): this {
+    this.placeholder = placeholder;
+    return this;
+  }
+
+  setValue(value: string): this {
+    this.value = value;
+    return this;
+  }
+
+  getValue(): string {
+    return this.value;
+  }
+
+  onChange(callback: (value: string) => unknown): this {
+    this.changeCallback = callback;
+    return this;
+  }
+
+  type(value: string): void {
+    this.value = value;
+    void this.changeCallback?.(value);
+  }
+}
+
+/** A button of a `Setting`. `click()` is the test's way of pressing it. Stub detail. */
+export class ButtonComponent {
+  text = '';
+  disabled = false;
+  private clickCallback: (() => unknown) | null = null;
+
+  setButtonText(text: string): this {
+    this.text = text;
+    return this;
+  }
+
+  setDisabled(disabled: boolean): this {
+    this.disabled = disabled;
+    return this;
+  }
+
+  onClick(callback: () => unknown): this {
+    this.clickCallback = callback;
+    return this;
+  }
+
+  click(): void {
+    void this.clickCallback?.();
+  }
+}
+
+/** A settings row that records the components added to it instead of drawing them. */
+export class Setting {
+  readonly settingEl: HTMLElement = createStubElement();
+  readonly descEl: HTMLElement = createStubElement();
+  readonly controlEl: HTMLElement = createStubElement();
+  readonly texts: TextComponent[] = [];
+  readonly buttons: ButtonComponent[] = [];
+  name = '';
+  desc = '';
+
+  constructor(readonly containerEl: HTMLElement = createStubElement()) {}
+
+  setName(name: string): this {
+    this.name = name;
+    return this;
+  }
+
+  setDesc(desc: string): this {
+    this.desc = desc;
+    return this;
+  }
+
+  addText(callback: (component: TextComponent) => unknown): this {
+    const component = new TextComponent();
+    callback(component);
+    this.texts.push(component);
+    return this;
+  }
+
+  addButton(callback: (component: ButtonComponent) => unknown): this {
+    const component = new ButtonComponent();
+    callback(component);
+    this.buttons.push(component);
+    return this;
+  }
+}
+
+/** One entry of a `Menu`, as the plugin built it. Stub detail: tests read these records. */
+export class MenuItem {
+  title = '';
+  icon = '';
+  disabled = false;
+  callback: (() => unknown) | null = null;
+
+  setTitle(title: string): this {
+    this.title = title;
+    return this;
+  }
+
+  setIcon(icon: string | null): this {
+    this.icon = icon ?? '';
+    return this;
+  }
+
+  setDisabled(disabled: boolean): this {
+    this.disabled = disabled;
+    return this;
+  }
+
+  onClick(callback: () => unknown): this {
+    this.callback = callback;
+    return this;
+  }
+}
+
+/** Records the items instead of showing a native menu. Every menu that was shown is kept in `Menu.shown`. */
+export class Menu {
+  static readonly shown: Menu[] = [];
+  readonly items: MenuItem[] = [];
+  position: { x: number; y: number } | null = null;
+
+  static reset(): void {
+    Menu.shown.length = 0;
+  }
+
+  addItem(callback: (item: MenuItem) => unknown): this {
+    const item = new MenuItem();
+    callback(item);
+    this.items.push(item);
+    return this;
+  }
+
+  addSeparator(): this {
+    return this;
+  }
+
+  showAtPosition(position: { x: number; y: number }): this {
+    this.position = position;
+    Menu.shown.push(this);
+    return this;
+  }
 }
 
 /** Records the icon that was set, instead of drawing it. */

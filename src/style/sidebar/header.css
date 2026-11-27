@@ -1,0 +1,37 @@
+/* Sidebar header: repository selector, branch chip and the sync row */
+
+.mgit-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mgit-sync {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.mgit-sync__group {
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.mgit-sync__spacer {
+  flex: 1 1 auto;
+}
+
+/* Narrow sidebar: the sync buttons keep only their icons (the names stay for screen readers). */
+@container mgit (max-width: 300px) {
+  .mgit-sync .mgit-icon-button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

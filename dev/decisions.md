@@ -91,3 +91,10 @@ Entry format:
 - Why: the product owner asked for lightweight validation per step and heavier testing once the app is complete.
 - Impact for the user: faster and cheaper build. Defects in earlier milestones may surface later, in the final phase, instead of straight after the milestone.
 
+## #11 (M1) Git environment is filtered, plus small additions
+- Plan said: set `GIT_TERMINAL_PROMPT=0`, `GIT_SSH_COMMAND`, `LC_ALL=C` (TP 3.1); simple-git instance per repo (TP 3.2).
+- Problem: simple-git 4.1 refuses to start when `GIT_*`, `EDITOR`, `VISUAL`, `PAGER`, `SSH_ASKPASS` or `PREFIX` are present in the environment (this machine has `GIT_EDITOR`). The lint rule `hardcoded-config-path` forbids the literal `.obsidian`. simple-git rejects binary paths with brackets.
+- Chosen: `GitEnvironment` drops those variables and keeps only `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`, `GIT_EXEC_PATH`; `GitRunner` passes the `GIT_*` keys via `allowEnvironment`; `allowUnsafeCustomBinary: true` (no shell is used); discovery takes the config folder name from `app.vault.configDir`; the BatchMode SSH default is also skipped when the user set `GIT_SSH`; added a `repoDisappeared` store event, a refresh button and an `execFile` based "open folder" (Electron `shell` has no types here).
+- Why: makes git start reliably regardless of the user's shell environment and protects against a stray `GIT_DIR`.
+- Impact for the user: none visible. A custom `core.sshCommand` is currently overridden by the BatchMode default, to be revisited in M4.
+

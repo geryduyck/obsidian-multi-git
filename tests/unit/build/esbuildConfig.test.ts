@@ -1,4 +1,4 @@
-import { builtinModules } from 'node:module';
+import { builtinModules, createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -112,22 +112,29 @@ describe('esbuild.config.mjs', () => {
     it('produces a main.js that Obsidian can load: module.exports.default is the plugin class', async () => {
       const { code } = await bundle("export { default } from './src/main';");
 
-      const module: { exports: { default?: new (app: unknown, manifest: unknown) => { load(): void } } } = { exports: {} };
+      const module: { exports: { default?: new (app: unknown, manifest: unknown) => { load(): void; loadResult: Promise<void> } } } = { exports: {} };
       const required: string[] = [];
+      const nodeRequire = createRequire(import.meta.url);
+      // Obsidian provides `obsidian` and Electron provides the Node modules. Nothing else may be required at run time.
       const fakeRequire = (name: string): unknown => {
         required.push(name);
         if (name === 'obsidian') return obsidianStub;
+        if (name.startsWith('node:') || builtinModules.includes(name)) return nodeRequire(name);
         throw new Error(`main.js required "${name}", which Obsidian would have to provide`);
       };
       vm.runInNewContext(code, { module, exports: module.exports, require: fakeRequire, process });
 
-      expect([...new Set(required)]).toEqual(['obsidian']);
+      expect(required).toContain('obsidian');
+      expect(required.filter((name) => name !== 'obsidian' && !name.startsWith('node:') && !builtinModules.includes(name))).toEqual([]);
       const PluginClass = module.exports.default;
       expect(PluginClass).toBeTypeOf('function');
       const app = obsidianStub.createStubApp();
+      // Do not scan the machine from this test: the workspace never reports that it is ready.
+      app.workspace.onLayoutReady = () => undefined;
       const plugin = new PluginClass!(app, readManifest());
       plugin.load();
-      expect([...app.commands.commands.keys()]).toEqual(['multi-git:open']);
+      await plugin.loadResult;
+      expect([...app.commands.commands.keys()]).toEqual(['multi-git:open', 'multi-git:rescan']);
       expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar']);
     });
   });
