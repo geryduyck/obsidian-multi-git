@@ -1,11 +1,14 @@
 import { type EventArgs, TypedEmitter, type Unsubscribe } from '../../shared/emitter';
+import { Debouncer, type Scheduler, windowScheduler } from '../../shared/scheduler';
 import type { DiscoveryResult } from '../discovery/RepoDiscovery';
 import { toGitError } from '../git/errors';
 import type { GitCheck } from '../git/GitEnvironment';
 import type { GitCommandRunner } from '../git/GitRunner';
 import { OperationQueue } from '../git/OperationQueue';
 import { parseStatusSummary, STATUS_SUMMARY_ARGS } from '../git/statusSummary';
-import { emptyRepoState, type RepoInfo, type RepoState, type RepoSummary, type StorePhase } from './types';
+import { StatusService } from '../services/StatusService';
+import { headKey, summaryFromStatus } from './status';
+import { emptyRepoState, type RepoInfo, type RepoState, type RepoStatus, type RepoSummary, type StorePhase } from './types';
 
 /** Events of the store (technical plan 3.8). Ids are repository ids. */
 export interface RepoStoreEvents {
@@ -40,10 +43,17 @@ export interface RepoStoreOptions {
   now?: () => number;
   /** How long a light summary stays fresh. */
   summaryTtlMs?: number;
+  /** Timer access for the debounced status refresh. Replaceable for tests. */
+  scheduler?: Scheduler;
+  /** How long `scheduleStatusRefresh` waits for further changes. */
+  statusDebounceMs?: number;
 }
 
 /** A short cache: opening the dropdown twice in a row does not run git twice. */
 export const DEFAULT_SUMMARY_TTL_MS = 5_000;
+
+/** Typing in a note saves it again and again: the status is read once things have been quiet for this long (technical plan 3.9). */
+export const DEFAULT_STATUS_DEBOUNCE_MS = 500;
 
 /** Light summaries are read this many at a time. */
 const SUMMARY_CONCURRENCY = 4;
@@ -61,8 +71,13 @@ export class RepoStore {
   private readonly summaryTimes = new Map<string, number>();
   /** Names of repositories seen in earlier scans, to word the "disappeared" notice. */
   private readonly knownNames = new Map<string, string>();
+  private readonly statusDebouncers = new Map<string, Debouncer>();
+  /** Per repository: the number of the newest status read, and of the newest one that was applied. */
+  private readonly statusReads = new Map<string, { started: number; applied: number }>();
   private readonly now: () => number;
   private readonly summaryTtlMs: number;
+  private readonly scheduler: Scheduler;
+  private readonly statusDebounceMs: number;
 
   private currentPhase: StorePhase = 'idle';
   private currentRepos: RepoInfo[] = [];
@@ -78,6 +93,8 @@ export class RepoStore {
   constructor(private readonly options: RepoStoreOptions) {
     this.now = options.now ?? (() => Date.now());
     this.summaryTtlMs = options.summaryTtlMs ?? DEFAULT_SUMMARY_TTL_MS;
+    this.scheduler = options.scheduler ?? windowScheduler;
+    this.statusDebounceMs = options.statusDebounceMs ?? DEFAULT_STATUS_DEBOUNCE_MS;
     this.currentSelectedId = options.getInitialSelectedId?.() ?? null;
   }
 
@@ -249,6 +266,9 @@ export class RepoStore {
       this.states.delete(id);
       this.summaryTimes.delete(id);
       this.summaryLoads.delete(id);
+      this.statusReads.delete(id);
+      this.statusDebouncers.get(id)?.cancelPending();
+      this.statusDebouncers.delete(id);
       this.dropContext(id);
     }
   }
@@ -289,6 +309,9 @@ export class RepoStore {
     const state = this.states.get(id);
     const context = this.context(id);
     if (!state || !context) return Promise.resolve(null);
+
+    // The selected repository is read in full and kept up to date: its summary comes from that status.
+    if (!options.force && state.status && state.summary && id === this.selectedRepoId) return Promise.resolve(state.summary);
 
     const loadedAt = this.summaryTimes.get(id);
     if (!options.force && state.summary && loadedAt !== undefined && this.now() - loadedAt < this.summaryTtlMs) {
@@ -331,11 +354,104 @@ export class RepoStore {
     await Promise.all(Array.from({ length: Math.min(SUMMARY_CONCURRENCY, queue.length) }, worker));
   }
 
-  /** Refreshes what is known about the selected repository: the summary and the list of remotes. */
+  /** Refreshes what is known about the selected repository: the full status and the list of remotes. */
   async refreshSelected(): Promise<void> {
     const id = this.selectedRepoId;
     if (id === null) return;
-    await Promise.all([this.loadSummary(id, { force: true }), this.loadRemotes(id)]);
+    await Promise.all([this.refreshStatus(id), this.loadRemotes(id)]);
+  }
+
+  // -- full status -----------------------------------------------------------------------------
+
+  /**
+   * Reads the full status of a repository and tells the listeners when it changed. Never throws: a
+   * failure is recorded in `summaryError` and the last good status stays. Reads that overlap are fine,
+   * the newest one wins, so a slow read can never put old data back.
+   */
+  async refreshStatus(id: string): Promise<RepoStatus | null> {
+    const state = this.states.get(id);
+    const context = this.context(id);
+    if (!state || !context) return null;
+
+    const counters = this.statusReads.get(id) ?? { started: 0, applied: 0 };
+    this.statusReads.set(id, counters);
+    counters.started += 1;
+    const ticket = counters.started;
+
+    try {
+      const status = await new StatusService(context.runner).read();
+      if (ticket < counters.applied) return state.status;
+      counters.applied = ticket;
+      return this.applyStatus(id, status);
+    } catch (error) {
+      if (ticket < counters.applied) return state.status;
+      counters.applied = ticket;
+      this.applyStatusError(id, toGitError(error).kind);
+      return state.status;
+    }
+  }
+
+  /** Reads the status once changes have stopped coming in (vault events call this for every saved note). */
+  scheduleStatusRefresh(id: string): void {
+    if (!this.states.has(id)) return;
+    let debouncer = this.statusDebouncers.get(id);
+    if (!debouncer) {
+      debouncer = new Debouncer(
+        () => {
+          void this.refreshStatus(id);
+        },
+        this.statusDebounceMs,
+        this.scheduler,
+      );
+      this.statusDebouncers.set(id, debouncer);
+    }
+    debouncer.trigger();
+  }
+
+  /**
+   * Compares what HEAD points to with what the last status saw and reads the status again when they
+   * differ: a commit or branch switch made outside Obsidian (technical plan 3.9). Returns whether it did.
+   */
+  async refreshIfHeadChanged(id: string | null = this.selectedRepoId): Promise<boolean> {
+    if (id === null) return false;
+    const state = this.states.get(id);
+    const context = this.context(id);
+    if (!state || !context) return false;
+
+    let current: string;
+    try {
+      current = await new StatusService(context.runner).readHeadKey();
+    } catch {
+      return false;
+    }
+    if (state.status && headKey(state.status.branch) === current) return false;
+    await this.refreshStatus(id);
+    return true;
+  }
+
+  private applyStatus(id: string, status: RepoStatus): RepoStatus {
+    const state = this.states.get(id);
+    if (!state) return status;
+    const summary = summaryFromStatus(status);
+    const changed =
+      JSON.stringify(state.status) !== JSON.stringify(status) || JSON.stringify(state.summary) !== JSON.stringify(summary) || state.summaryError !== null;
+    const mergeChanged = state.mergeInProgress !== status.mergeInProgress;
+
+    state.status = status;
+    state.summary = summary;
+    state.summaryError = null;
+    state.mergeInProgress = status.mergeInProgress;
+    this.summaryTimes.set(id, this.now());
+    if (changed) this.emitter.emit('statusChanged', id);
+    if (mergeChanged) this.emitter.emit('mergeStateChanged', id);
+    return status;
+  }
+
+  private applyStatusError(id: string, kind: RepoState['summaryError']): void {
+    const state = this.states.get(id);
+    if (!state || state.summaryError === kind) return;
+    state.summaryError = kind;
+    this.emitter.emit('statusChanged', id);
   }
 
   private async loadRemotes(id: string): Promise<void> {
@@ -356,6 +472,8 @@ export class RepoStore {
 
   /** Removes every listener and subscription. */
   destroy(): void {
+    for (const debouncer of this.statusDebouncers.values()) debouncer.cancelPending();
+    this.statusDebouncers.clear();
     for (const unsubscribe of this.queueSubscriptions.values()) unsubscribe();
     this.queueSubscriptions.clear();
     this.emitter.clear();

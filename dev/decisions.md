@@ -98,3 +98,10 @@ Entry format:
 - Why: makes git start reliably regardless of the user's shell environment and protects against a stray `GIT_DIR`.
 - Impact for the user: none visible. A custom `core.sshCommand` is currently overridden by the BatchMode default, to be revisited in M4.
 
+## #12 (M2) Changes tab choices beyond the plans
+- Plan said: untracked files are part of Changes (FP 6.1); conflicts handled in M5; "Create a branch instead" opens Create branch (FP 6.2).
+- Problem: FP 6.1 reserves `U` for conflicts; M5 and M3 do not exist yet; `git add -A` would record nested repositories as embedded links.
+- Chosen: untracked files show the letter `A` ("New file"); conflicted files get their own "Conflicts" group (letter `U`, no stage or discard, commit blocked) until M5 adds the banner; "Create a branch instead" is disabled with a tooltip until M3 wires it; repositories nested inside a repository are hidden from the lists and excluded from "Stage all"; open notes are also saved before stage and commit, not only before discard; no on-main warning on a repository without commits.
+- Why: avoids a clash of letters, protects data, and keeps the first commit possible.
+- Impact for the user: small, visible only in those edge cases.
+

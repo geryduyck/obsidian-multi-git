@@ -9,6 +9,7 @@ export function fakeRepo(vaultPath: string): RepoInfo {
   return { id: vaultPath, name: vaultPath.split('/').pop() ?? vaultPath, vaultPath, absPath: `/vault/${vaultPath}` };
 }
 
+/** What `git status --porcelain=v2` prints for a clean (or, with `dirty`, a changed) repository on a branch. */
 export function statusOutput(branch: string, dirty = false): string {
   const header = `# branch.oid 1111111111111111111111111111111111111111\n# branch.head ${branch}\n`;
   return dirty ? `${header}1 .M N... 100644 100644 100644 aaaa bbbb notes/plan.md\n` : header;
@@ -32,7 +33,14 @@ export function createFakeStore(repos: readonly RepoInfo[], options: Partial<Rep
     discover: () => Promise.resolve(discovery.result),
     createRunner: (info) => ({
       raw: () => Promise.resolve(''),
-      read: (args) => Promise.resolve(args[0] === 'remote' ? 'origin\n' : (status.get(info.id) ?? statusOutput('main'))),
+      read: (args) => {
+        if (args[0] === 'remote') return Promise.resolve('origin\n');
+        // Questions that answer "no" by printing nothing: no merge in progress.
+        if (args[0] === 'rev-parse' || args[0] === 'symbolic-ref') return Promise.resolve('');
+        const output = status.get(info.id) ?? statusOutput('main');
+        // The full status is read with -z: entries end with a NUL byte instead of a new line.
+        return Promise.resolve(args.includes('-z') ? output.replace(/\n/g, '\0') : output);
+      },
     }),
     ...options,
   });

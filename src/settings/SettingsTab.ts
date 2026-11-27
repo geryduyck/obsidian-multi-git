@@ -89,6 +89,22 @@ export class SettingsTab extends PluginSettingTab {
           },
         ],
       },
+      {
+        type: 'group',
+        heading: text.groupChanges,
+        items: [
+          {
+            name: text.confirmDiscard.name,
+            desc: text.confirmDiscard.desc,
+            control: { type: 'toggle', key: 'confirmDiscard', defaultValue: true },
+          },
+          {
+            name: text.askStageAll.name,
+            desc: text.askStageAll.desc,
+            control: { type: 'toggle', key: 'askStageAllOnCommit', defaultValue: true },
+          },
+        ],
+      },
     ];
   }
 
@@ -107,6 +123,10 @@ export class SettingsTab extends PluginSettingTab {
         return settings.gitBinaryPath;
       case 'remoteName':
         return settings.remoteName;
+      case 'confirmDiscard':
+        return settings.confirmDiscard;
+      case 'askStageAllOnCommit':
+        return settings.askStageAllOnCommit;
       default:
         return undefined;
     }
@@ -131,6 +151,12 @@ export class SettingsTab extends PluginSettingTab {
         break;
       case 'remoteName':
         if (typeof value === 'string') data.updateSettings({ remoteName: value });
+        break;
+      case 'confirmDiscard':
+        if (typeof value === 'boolean') data.updateSettings({ confirmDiscard: value });
+        break;
+      case 'askStageAllOnCommit':
+        if (typeof value === 'boolean') data.updateSettings({ askStageAllOnCommit: value });
         break;
       default:
         break;

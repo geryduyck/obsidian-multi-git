@@ -1,0 +1,228 @@
+/* Changes tab: file groups, file rows, folders and the commit box */
+
+.mgit-changes {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mgit-changes__toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding: var(--size-4-1) var(--size-4-2) 0;
+}
+
+.mgit-changes__lists {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--size-4-2);
+}
+
+.mgit-file-list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Rows */
+
+.mgit-file {
+  display: flex;
+  align-items: center;
+  padding-inline: calc(var(--size-4-2) + var(--mgit-depth, 0) * var(--size-4-4)) var(--size-4-1);
+}
+
+.mgit-file:hover,
+.mgit-file:focus-within {
+  background: var(--background-modifier-hover);
+}
+
+.mgit-file__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+  height: auto;
+  padding: var(--size-4-1) 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mgit-file__main:hover {
+  background: transparent;
+}
+
+.mgit-file__main:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.mgit-file__status {
+  flex: 0 0 1.4em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  text-align: center;
+}
+
+.mgit-file__status--added {
+  color: var(--color-green);
+}
+
+.mgit-file__status--modified {
+  color: var(--color-orange);
+}
+
+.mgit-file__status--deleted,
+.mgit-file__status--conflict {
+  color: var(--color-red);
+}
+
+.mgit-file__status--renamed {
+  color: var(--color-blue);
+}
+
+.mgit-file__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-file__dir {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mgit-file__actions {
+  display: none;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.mgit-file:hover .mgit-file__actions,
+.mgit-file:focus-within .mgit-file__actions {
+  display: flex;
+}
+
+/* Folders (tree layout) */
+
+.mgit-folder {
+  padding-inline: calc(var(--size-4-2) + var(--mgit-depth, 0) * var(--size-4-4)) var(--size-4-1);
+}
+
+.mgit-folder__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  width: 100%;
+  height: auto;
+  padding: var(--size-4-1) 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mgit-folder__toggle:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.mgit-folder__toggle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.mgit-folder__chevron {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.mgit-folder__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Commit box */
+
+.mgit-commit {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.mgit-commit__warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  background: color-mix(in srgb, var(--color-orange) 16%, transparent);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit__warning[hidden] {
+  display: none;
+}
+
+.mgit-commit__branch-button {
+  height: auto;
+  padding: 0 var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-commit__branch-button--disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mgit-commit__message {
+  width: 100%;
+  min-height: 4.5em;
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+  resize: vertical;
+}
+
+.mgit-commit__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4-2);
+  width: 100%;
+}
+
+.mgit-commit__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The colour dot sits on the accent colour of the button: a light ring keeps it visible. */
+.mgit-commit__button .mgit-dot {
+  box-shadow: 0 0 0 2px var(--text-on-accent);
+}

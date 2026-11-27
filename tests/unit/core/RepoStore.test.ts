@@ -103,7 +103,9 @@ function createHarness(options: Partial<RepoStoreOptions> = {}): Harness {
         read: (args: readonly string[]) => {
           reads.push([...args]);
           if (args[0] === 'remote') return Promise.resolve('origin\n');
-          return Promise.resolve(statusOutput.get(info.id) ?? CLEAN);
+          if (args[0] === 'rev-parse' || args[0] === 'symbolic-ref') return Promise.resolve('');
+          const output = statusOutput.get(info.id) ?? CLEAN;
+          return Promise.resolve(args.includes('-z') ? output.replace(/\n/g, '\0') : output);
         },
       };
       runners.set(info.id, runner);

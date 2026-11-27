@@ -12,11 +12,17 @@
 @import url("./shared/chip.css");
 @import url("./shared/popover.css");
 @import url("./shared/icon-button.css");
+@import url("./shared/collapsible.css");
 
 /* Sidebar */
 @import url("./sidebar/header.css");
 @import url("./sidebar/tabs.css");
 @import url("./sidebar/states.css");
+@import url("./sidebar/changes.css");
+
+/* Dialogs and main-area views */
+@import url("./modals/confirm.css");
+@import url("./views/diff.css");
 
 /* Settings */
 @import url("./settings/status.css");

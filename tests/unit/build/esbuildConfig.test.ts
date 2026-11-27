@@ -115,17 +115,20 @@ describe('esbuild.config.mjs', () => {
       const module: { exports: { default?: new (app: unknown, manifest: unknown) => { load(): void; loadResult: Promise<void> } } } = { exports: {} };
       const required: string[] = [];
       const nodeRequire = createRequire(import.meta.url);
-      // Obsidian provides `obsidian` and Electron provides the Node modules. Nothing else may be required at run time.
+      // Obsidian provides `obsidian` and its CodeMirror and Lezer packages (the diff view and @codemirror/merge use
+      // them), Electron provides the Node modules. Nothing else may be required at run time.
+      const providedByObsidian = (name: string): boolean => externals.includes(name) && (name.startsWith('@codemirror/') || name.startsWith('@lezer/'));
       const fakeRequire = (name: string): unknown => {
         required.push(name);
         if (name === 'obsidian') return obsidianStub;
-        if (name.startsWith('node:') || builtinModules.includes(name)) return nodeRequire(name);
+        if (providedByObsidian(name) || name.startsWith('node:') || builtinModules.includes(name)) return nodeRequire(name);
         throw new Error(`main.js required "${name}", which Obsidian would have to provide`);
       };
       vm.runInNewContext(code, { module, exports: module.exports, require: fakeRequire, process });
 
       expect(required).toContain('obsidian');
-      expect(required.filter((name) => name !== 'obsidian' && !name.startsWith('node:') && !builtinModules.includes(name))).toEqual([]);
+      const others = required.filter((name) => name !== 'obsidian' && !name.startsWith('node:') && !builtinModules.includes(name));
+      expect(others.every(providedByObsidian)).toBe(true);
       const PluginClass = module.exports.default;
       expect(PluginClass).toBeTypeOf('function');
       const app = obsidianStub.createStubApp();
@@ -135,7 +138,7 @@ describe('esbuild.config.mjs', () => {
       plugin.load();
       await plugin.loadResult;
       expect([...app.commands.commands.keys()]).toEqual(['multi-git:open', 'multi-git:rescan']);
-      expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar']);
+      expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff']);
     });
   });
 });

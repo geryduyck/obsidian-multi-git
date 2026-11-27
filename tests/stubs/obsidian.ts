@@ -327,6 +327,14 @@ export abstract class View extends Component {
   onClose(): Promise<void> {
     return Promise.resolve();
   }
+
+  getState(): Record<string, unknown> {
+    return {};
+  }
+
+  setState(_state: unknown, _result: { history: boolean }): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 export abstract class ItemView extends View {
@@ -356,6 +364,7 @@ export class WorkspaceLeaf extends Component {
     if (!creator) throw new Error(`No view registered for type "${state.type}"`);
     this.view = creator(this);
     await this.view.onOpen();
+    if (state.state) await this.view.setState(state.state, { history: false });
   }
 
   getViewState(): ViewState {
@@ -379,6 +388,18 @@ export class Workspace extends Events {
 
   getLeavesOfType(type: string): WorkspaceLeaf[] {
     return this.leaves.filter((leaf) => leaf.view?.getViewType() === type);
+  }
+
+  /** Calls `callback` for every leaf, like Obsidian does. */
+  iterateAllLeaves(callback: (leaf: WorkspaceLeaf) => unknown): void {
+    for (const leaf of [...this.leaves]) callback(leaf);
+  }
+
+  /** A new leaf in the main area (the stub has no split layout). */
+  getLeaf(_newLeaf?: boolean | 'tab' | 'split' | 'window'): WorkspaceLeaf {
+    const leaf = new WorkspaceLeaf(this.app, 'root');
+    this.leaves.push(leaf);
+    return leaf;
   }
 
   getRightLeaf(_split: boolean): WorkspaceLeaf | null {
@@ -440,6 +461,25 @@ export class TAbstractFile {
 }
 
 export class TFile extends TAbstractFile {}
+
+/** A note editor. Stub detail: `save()` only counts how often it was called. */
+export class MarkdownView extends ItemView {
+  file: TFile | null = null;
+  saveCalls = 0;
+
+  getViewType(): string {
+    return 'markdown';
+  }
+
+  getDisplayText(): string {
+    return this.file?.name ?? '';
+  }
+
+  save(): Promise<void> {
+    this.saveCalls += 1;
+    return Promise.resolve();
+  }
+}
 
 export class TFolder extends TAbstractFile {
   children: TAbstractFile[] = [];
@@ -641,12 +681,47 @@ export class Notice {
   }
 }
 
-/** Open/close lifecycle only; build the content in `onOpen` like the real one. */
+/** Records the keys a modal or view registered. `press()` is the test's way of pressing one. Stub detail. */
+export class Scope {
+  readonly handlers: { modifiers: string[]; key: string | null; callback: (event: KeyboardEvent) => unknown }[] = [];
+
+  constructor(readonly parent?: Scope) {}
+
+  register(modifiers: string[], key: string | null, callback: (event: KeyboardEvent) => unknown): { modifiers: string[]; key: string | null } {
+    this.handlers.push({ modifiers, key, callback });
+    return { modifiers, key };
+  }
+
+  /** Runs the handler registered for the key. Returns what it returned, or `true` ("not handled") when there is none. */
+  press(key: string, event: KeyboardEvent = new KeyboardEvent('keydown', { key })): unknown {
+    const handler = this.handlers.find((entry) => entry.key === key);
+    return handler ? handler.callback(event) : true;
+  }
+}
+
+/**
+ * Open/close lifecycle only; build the content in `onOpen` like the real one. Obsidian closes a modal
+ * on Escape by itself: the stub does the same through `scope`.
+ */
 export class Modal {
+  readonly containerEl: HTMLElement = createStubElement();
+  readonly modalEl: HTMLElement = createStubElement();
+  readonly titleEl: HTMLElement = createStubElement();
   readonly contentEl: HTMLElement = createStubElement();
+  readonly scope = new Scope();
   isOpen = false;
 
-  constructor(readonly app: App) {}
+  constructor(readonly app: App) {
+    this.scope.register([], 'Escape', () => {
+      this.close();
+      return false;
+    });
+  }
+
+  setTitle(title: string): this {
+    this.titleEl.setText(title);
+    return this;
+  }
 
   open(): void {
     this.isOpen = true;

@@ -15,7 +15,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 |---|---|
 | M0 Scaffolding and gates | done |
 | M1 Environment, discovery, repo selection | done |
-| M2 Changes tab | not started |
+| M2 Changes tab | done |
 | M3 Branches | not started |
 | M4 Sync | not started |
 | M5 Conflict resolution | not started |
@@ -43,11 +43,21 @@ None yet.
 
 ## M1: environment, discovery, repo selection
 - Status: done
-- Commit: M1 commit on `main` (see `git log`)
+- Commit: 37b8143
 - Summary: GitEnvironment (login-shell PATH, non-interactive env), GitRunner, OperationQueue, GitError mapping, paths, RepoDiscovery (multi and single mode), RepoStore with events, DataStore with migration; sidebar header (RepoSelector, branch chip placeholder, sync buttons disabled, tab strip, overflow menu), settings, FP 4.3 states, rescan command.
 - Main files: src/core/git/*, src/core/discovery/RepoDiscovery.ts, src/core/repo/RepoStore.ts, src/core/paths.ts, src/settings/*, src/shared/*, src/ui/sidebar/*
 - Tests: +182 (423 total), all gates green: yes (run by the orchestrator, quick review only, no verifier by decision #10)
 - Fix rounds: 0
 - Deviations: decisions.md #11
 - Known issues: for M4: `GIT_SSH_COMMAND=ssh -o BatchMode=yes` overrides the user's `core.sshCommand`; Git Credential Manager may still show a UI despite `GIT_TERMINAL_PROMPT=0` (consider `GCM_INTERACTIVE=never`). A login shell whose start-up file hangs delays the first git lookup by up to 10 s. Real Obsidian `Setting`/`Menu` rendering is only covered by the stub.
+
+## M2: Changes tab
+- Status: done
+- Commit: M2 commit on `main` (see `git log`)
+- Summary: StatusService (porcelain v2 parser), ChangesService (stage, unstage, discard, commit, all through OperationQueue), EditorFlush, refresh triggers, ChangesPanel (groups, list/tree, row and group actions), CommitBox (Cmd/Ctrl+Enter, stage-all-and-commit, on-main warning), ConfirmModal/BaseModal, DiffService and DiffView on MergeView.
+- Main files: src/core/services/{StatusService,ChangesService,DiffService}.ts, src/core/git/statusParser.ts, src/ui/sidebar/{ChangesPanel,CommitBox,FileRow}.ts, src/ui/views/DiffView.ts, src/ui/integration/{EditorFlush,refreshTriggers,openers}.ts
+- Tests: +235 (658 total), all gates green: yes (orchestrator run; discard path reviewed by hand)
+- Fix rounds: 0
+- Deviations: decisions.md #12
+- Known issues: dropdown dirty dot for the selected repo counts untracked files while other repos use the `-uno` summary (inconsistent); binary diff shows only "Binary file changed" (image side-by-side from TP 4.3 not built); row actions show no spinner; files marked intent-to-add are skipped by discard.
 

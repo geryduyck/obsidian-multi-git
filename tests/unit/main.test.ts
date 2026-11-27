@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import type { App } from 'obsidian';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { FULL_COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_SIDEBAR } from '../../src/constants';
+import { FULL_COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_SIDEBAR } from '../../src/constants';
 import type { GitEnvironment } from '../../src/core/git/GitEnvironment';
 import MultiGitPlugin from '../../src/main';
 import { MultiGitView } from '../../src/ui/sidebar/MultiGitView';
@@ -53,9 +53,10 @@ describe('MultiGitPlugin smoke test', () => {
     ({ app, plugin, registered } = await createLoadedPlugin(vault));
   });
 
-  it('registers the sidebar view type', () => {
-    expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar']);
+  it('registers the sidebar view type and the diff view type', () => {
+    expect([...app.viewRegistry.viewByType.keys()]).toEqual(['multi-git-sidebar', 'multi-git-diff']);
     expect(VIEW_TYPE_SIDEBAR).toBe('multi-git-sidebar');
+    expect(VIEW_TYPE_DIFF).toBe('multi-git-diff');
   });
 
   it('registers the "Open Multi Git" and "Rescan repositories" commands', () => {

@@ -1,0 +1,64 @@
+/* Diff view in the main area */
+
+.mgit-diff-view.mgit-diff-view {
+  padding: 0;
+}
+
+.mgit-diff {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mgit-diff__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-4);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.mgit-diff__name {
+  font-weight: var(--font-semibold);
+}
+
+.mgit-diff__dir {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-diff__labels {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 1fr 1fr;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-diff__label {
+  padding: var(--size-4-1) var(--size-4-4);
+}
+
+.mgit-diff__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mgit-diff__merge {
+  height: 100%;
+}
+
+.mgit-diff__message {
+  padding: var(--size-4-4);
+  color: var(--text-muted);
+}
+
+.mgit-diff__hint {
+  margin-top: var(--size-4-1);
+  font-size: var(--font-ui-small);
+}

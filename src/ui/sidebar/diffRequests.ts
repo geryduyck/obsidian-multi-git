@@ -1,0 +1,33 @@
+import type { FileChange } from '../../core/repo/types';
+import type { DiffRequest, RevisionSpec } from '../../core/services/DiffService';
+import { STRINGS } from '../strings';
+
+export type ChangeArea = 'staged' | 'unstaged';
+
+const labels = STRINGS.diff.labels;
+
+/**
+ * What a click on a row of the Changes tab compares (functional plan 6.1):
+ *
+ *   unstaged row   the last commit against the working copy
+ *   staged row     the last commit against the staged version
+ *
+ * A new file has nothing on its left, a deleted file nothing on its right, and a renamed file is
+ * compared with the file under its old name.
+ */
+export function diffRequestFor(repoId: string, file: FileChange, area: ChangeArea, options: { noCommits: boolean }): DiffRequest {
+  const isNew = options.noCommits || file.kind === 'untracked' || file.kind === 'added';
+  let left: RevisionSpec;
+  if (isNew) {
+    left = { kind: 'empty', label: options.noCommits ? labels.noCommits : labels.newFile };
+  } else {
+    left = { kind: 'revision', rev: 'HEAD', label: labels.lastCommit };
+    if ((file.kind === 'renamed' || file.kind === 'copied') && file.originalPath !== null) left = { ...left, path: file.originalPath };
+  }
+
+  let right: RevisionSpec;
+  if (file.kind === 'deleted') right = { kind: 'empty', label: labels.deletedFile };
+  else right = area === 'staged' ? { kind: 'index', label: labels.staged } : { kind: 'worktree', label: labels.workingCopy };
+
+  return { repoId, path: file.path, left, right };
+}

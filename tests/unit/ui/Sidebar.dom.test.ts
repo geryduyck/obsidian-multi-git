@@ -6,6 +6,7 @@ import type { DiscoveryResult } from '../../../src/core/discovery/RepoDiscovery'
 import type { RepoInfo } from '../../../src/core/repo/types';
 import { Sidebar } from '../../../src/ui/sidebar/Sidebar';
 import type { SidebarHost } from '../../../src/ui/sidebar/SidebarHost';
+import { createFakeChangesHost } from '../../helpers/fakeHost';
 import { createFakeStore, fakeRepo, type FakeStore, statusOutput } from '../../helpers/fakeStore';
 import { installObsidianDomHelpers, Menu } from '../../stubs/obsidian';
 
@@ -32,6 +33,7 @@ function createHost(fake: FakeStore, activeTab: TabId = 'changes'): Recorder {
     openSettings: () => calls.push('settings'),
     openRepoFolder: (repo: RepoInfo) => calls.push(`folder:${repo.vaultPath}`),
     switchToSingleMode: () => calls.push('single'),
+    ...createFakeChangesHost().members,
   };
   return { host, calls, activeTab: tab };
 }
@@ -293,6 +295,40 @@ describe('Sidebar', () => {
       expect(document.activeElement).toBe(tabs()[3]);
       expect(tabs()[3]?.getAttribute('aria-selected')).toBe('true');
       expect(calls).toEqual(['tab:branches', 'tab:changes', 'tab:reviews', 'tab:changes', 'tab:reviews']);
+    });
+
+    it('fills the Changes panel and shows the number of changed files as the badge of the Changes tab', async () => {
+      const fake = createFakeStore([fakeRepo('a')]);
+      fake.status.set('a', `${statusOutput('feature/intro', true)}? new.md\n`);
+      await fake.store.rescan();
+      show(fake);
+      await settle();
+
+      const changesPanel = container.querySelector<HTMLElement>('[role="tabpanel"]');
+      expect(changesPanel?.querySelector('.mgit-changes')).not.toBeNull();
+      expect(Array.from(changesPanel?.querySelectorAll('.mgit-file__name') ?? []).map((el) => el.textContent)).toEqual(['new.md', 'plan.md']);
+      expect(tabs()[0]?.querySelector('.mgit-badge')?.textContent).toBe('2');
+      expect(tabs()[0]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(false);
+      expect(tabs()[1]?.querySelector('.mgit-badge')?.classList.contains('mgit-hidden')).toBe(true);
+      // The other tabs still show their placeholder text.
+      expect(container.querySelectorAll('.mgit-panel__empty')).toHaveLength(3);
+    });
+
+    it('keeps the choice between a list and folders when the sidebar is rebuilt after a rescan', async () => {
+      const fake = createFakeStore([fakeRepo('a')]);
+      fake.status.set('a', statusOutput('feature/intro', true));
+      await fake.store.rescan();
+      show(fake);
+      await settle();
+
+      container.querySelector<HTMLButtonElement>('.mgit-changes__toolbar button')?.click();
+      expect(container.querySelector('.mgit-folder')).not.toBeNull();
+
+      fake.discovery.result = { status: 'ok', repos: [fakeRepo('a'), fakeRepo('b')] };
+      await fake.store.rescan();
+      await settle();
+
+      expect(container.querySelector('.mgit-folder')).not.toBeNull();
     });
 
     it('keeps the active tab when the sidebar is rebuilt after a rescan', async () => {

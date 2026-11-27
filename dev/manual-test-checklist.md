@@ -23,3 +23,13 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - States: git missing, vault root is a repo ("Switch to single mode"), single path not a repo, no repos found (Rescan), selected repo folder deleted then Rescan shows a notice.
 - Overflow menu: Rescan, Open repository folder in the file manager, Settings. Command palette "Rescan repositories" shows "Found N repositories". Last selected repo and tab survive a restart.
 
+### M2
+
+- Changes tab: row hover and focus actions in light and dark themes; commit box stays pinned while the list scrolls in a narrow sidebar.
+- Click a row: diff opens in a main-area tab (height, scrolling, read-only, readable in both themes, collapsed unchanged lines); the next click reuses the same tab.
+- Discard a modified note and an untracked note: open notes are saved first, Obsidian shows the restored content or the removed file without a reload.
+- Commit (Cmd/Ctrl+Enter), check the lists refresh. "Stage all and commit" asks once.
+- Commit or switch branch in a terminal, then focus the Obsidian window: the lists and chip update. Edit and save a note: the Changes list updates after about half a second.
+- Settings toggles (confirm before discarding, ask before stage all and commit) work. Confirm dialog: focus starts on Cancel for destructive actions, Escape and Enter behave.
+- "Open file" on non-note files (PDF, image).
+

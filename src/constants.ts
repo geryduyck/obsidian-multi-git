@@ -4,6 +4,12 @@ export const PLUGIN_ID = 'multi-git';
 /** View type of the right-sidebar view. Never rename after release: Obsidian stores it in the workspace layout. */
 export const VIEW_TYPE_SIDEBAR = 'multi-git-sidebar';
 
+/** View type of the side-by-side diff in the main area. Never rename after release. */
+export const VIEW_TYPE_DIFF = 'multi-git-diff';
+
+/** Icon of the diff view (lucide id). */
+export const ICON_DIFF = 'git-compare';
+
 /** Icon used for the ribbon button and the sidebar tab (lucide id). */
 export const ICON_SIDEBAR = 'git-branch';
 

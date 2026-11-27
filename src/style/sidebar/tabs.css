@@ -64,9 +64,23 @@
 }
 
 .mgit-panels {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mgit-panel {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* A panel that lays out its own scrolling parts (the Changes tab keeps its commit box in view). */
+.mgit-panel--fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .mgit-panel[hidden] {

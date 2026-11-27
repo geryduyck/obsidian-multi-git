@@ -4,6 +4,7 @@ import { TAB_IDS, type TabId } from '../../constants';
 import { PopoverGroup } from '../../shared/PopoverGroup';
 import { STRINGS } from '../strings';
 import { BranchChip } from './BranchChip';
+import { type ChangesLayout, ChangesPanel } from './ChangesPanel';
 import { RepoSelector } from './RepoSelector';
 import type { SidebarHost } from './SidebarHost';
 import { renderStateView } from './StateView';
@@ -25,6 +26,9 @@ export class Sidebar {
   private readonly unsubscribe: (() => void)[] = [];
   private parts: Part[] = [];
   private panels = new Map<TabId, HTMLElement>();
+  /** How the Changes tab lists its files. Kept here so a rebuild of the sidebar does not reset it. */
+  private changesLayout: ChangesLayout = 'flat';
+  private visibility: IntersectionObserver | null = null;
 
   constructor(
     container: HTMLElement,
@@ -40,9 +44,12 @@ export class Sidebar {
       }),
     );
     this.render();
+    this.watchVisibility();
   }
 
   destroy(): void {
+    this.visibility?.disconnect();
+    this.visibility = null;
     for (const stop of this.unsubscribe.splice(0)) stop();
     this.clear();
     this.popovers.destroy();
@@ -90,13 +97,43 @@ export class Sidebar {
         cls: 'mgit-panel',
         attr: { role: 'tabpanel', id: tabs.ids[id].panel, 'aria-labelledby': tabs.ids[id].tab, tabindex: '0' },
       });
-      panel.createDiv({ cls: 'mgit-panel__empty', text: STRINGS.panels[id] });
+      if (id !== 'changes') panel.createDiv({ cls: 'mgit-panel__empty', text: STRINGS.panels[id] });
       this.panels.set(id, panel);
     }
     this.showPanel(tabs.activeTab);
 
+    const changesPanel = this.panels.get('changes');
+    const changes = changesPanel
+      ? new ChangesPanel(changesPanel, this.host, {
+          layout: this.changesLayout,
+          onLayoutChange: (layout) => {
+            this.changesLayout = layout;
+          },
+          onCount: (count) => {
+            tabs.setBadge('changes', count);
+          },
+        })
+      : null;
+    changesPanel?.addClass('mgit-panel--fill');
+
     this.parts.push(selector, branch, sync, tabs);
+    if (changes) this.parts.push(changes);
     void this.host.store.refreshSelected();
+  }
+
+  /**
+   * When the sidebar becomes visible again (it was collapsed, or another tab of the sidebar was in front),
+   * check whether HEAD moved while it was away: a commit or branch switch in a terminal (technical plan 3.9).
+   */
+  private watchVisibility(): void {
+    if (typeof IntersectionObserver === 'undefined') return;
+    let wasVisible = false;
+    this.visibility = new IntersectionObserver((entries) => {
+      const visible = entries.some((entry) => entry.isIntersecting);
+      if (visible && !wasVisible) void this.host.store.refreshIfHeadChanged();
+      wasVisible = visible;
+    });
+    this.visibility.observe(this.root);
   }
 
   private showPanel(tab: TabId): void {

@@ -1,0 +1,30 @@
+/* Confirmation dialog */
+
+.mgit-modal__message {
+  margin: 0 0 var(--size-4-3);
+}
+
+.mgit-modal__list {
+  max-height: 40vh;
+  margin: 0 0 var(--size-4-3);
+  overflow-y: auto;
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-2) var(--size-4-6);
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.mgit-modal__remember {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-3);
+  font-size: var(--font-ui-small);
+}
+
+.mgit-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+}

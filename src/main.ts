@@ -1,17 +1,24 @@
 import { FileSystemAdapter, Notice, Plugin } from 'obsidian';
 
-import { COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_SIDEBAR } from './constants';
+import { COMMAND_ID, ICON_SIDEBAR, VIEW_TYPE_DIFF, VIEW_TYPE_SIDEBAR } from './constants';
 import { discoverRepos,type DiscoveryResult } from './core/discovery/RepoDiscovery';
 import { GitEnvironment } from './core/git/GitEnvironment';
 import { GitRunner } from './core/git/GitRunner';
 import { RepoStore } from './core/repo/RepoStore';
+import { ChangesService } from './core/services/ChangesService';
+import { DiffService } from './core/services/DiffService';
 import { openInFileManager } from './core/system/openFolder';
 import { DataStore, type SettingKey } from './settings/DataStore';
 import { SettingsTab } from './settings/SettingsTab';
 import { Debouncer } from './shared/scheduler';
+import { EditorFlush } from './ui/integration/EditorFlush';
+import { openDiff, openRepoFile } from './ui/integration/openers';
+import { registerRefreshTriggers } from './ui/integration/refreshTriggers';
+import { ConfirmModal } from './ui/modals/ConfirmModal';
 import { MultiGitView } from './ui/sidebar/MultiGitView';
 import type { SidebarHost } from './ui/sidebar/SidebarHost';
 import { STRINGS } from './ui/strings';
+import { DiffView } from './ui/views/DiffView';
 
 /** Settings that decide which repositories exist: changing one of them scans the vault again. */
 const SCAN_SETTINGS: readonly SettingKey[] = ['mode', 'singleRepoPath', 'excludedFolders', 'maxScanDepth', 'gitBinaryPath'];
@@ -30,6 +37,8 @@ export default class MultiGitPlugin extends Plugin {
   private dataStore!: DataStore;
   private gitEnvironment!: GitEnvironment;
   private repoStore!: RepoStore;
+  private changes!: ChangesService;
+  private diffService!: DiffService;
 
   /** Resolves when the scan that starts with the workspace has finished. Handy for tests. */
   initialScan: Promise<void> = Promise.resolve();
@@ -68,9 +77,19 @@ export default class MultiGitPlugin extends Plugin {
       new Notice(STRINGS.notices.repoDisappeared(name || id, fallback));
     });
 
+    // Open notes are saved before git changes the files, so git sees what the user sees.
+    const editorFlush = new EditorFlush(this.app);
+    this.changes = new ChangesService({
+      store: this.repoStore,
+      labels: STRINGS.changes.busy,
+      beforeWorkingTreeChange: (repo) => editorFlush.saveOpenFilesIn(repo),
+    });
+    this.diffService = new DiffService(this.repoStore);
+
     this.watchSettings();
 
     this.registerView(VIEW_TYPE_SIDEBAR, (leaf) => new MultiGitView(leaf, this.createHost()));
+    this.registerView(VIEW_TYPE_DIFF, (leaf) => new DiffView(leaf, { store: this.repoStore, diff: this.diffService }));
 
     this.addRibbonIcon(ICON_SIDEBAR, STRINGS.commands.open, () => {
       void this.activateView();
@@ -96,6 +115,8 @@ export default class MultiGitPlugin extends Plugin {
     // The first scan waits until Obsidian has finished starting, so the plugin never slows down start-up.
     this.app.workspace.onLayoutReady(() => {
       this.initialScan = this.rescan(false);
+      // Registered now, not earlier: while Obsidian starts it reports every existing file as "created".
+      registerRefreshTriggers(this, this.repoStore);
     });
   }
 
@@ -165,6 +186,26 @@ export default class MultiGitPlugin extends Plugin {
       switchToSingleMode: () => {
         this.dataStore.updateSettings({ mode: 'single', singleRepoPath: '' });
       },
+      changes: this.changes,
+      getChangesSettings: () => {
+        const { confirmDiscard, askStageAllOnCommit } = this.dataStore.settings;
+        return { confirmDiscard, askStageAllOnCommit };
+      },
+      setAskStageAllOnCommit: (ask) => {
+        this.dataStore.updateSettings({ askStageAllOnCommit: ask });
+      },
+      confirm: (options) => new ConfirmModal(this.app, options).prompt(),
+      notify: (message) => {
+        new Notice(message);
+      },
+      openDiff: (request) => {
+        void openDiff(this.app, request);
+      },
+      openFile: (repo, repoPath) => {
+        void openRepoFile(this.app, repo, repoPath);
+      },
+      // Creating a branch arrives with the branch features: until then the commit box switches its button off.
+      createBranch: null,
     };
   }
 

@@ -262,13 +262,22 @@ describe('SettingsTab', () => {
     return items.flatMap((item) => ('items' in item && item.items ? flatten(item.items as never) : [item as never]));
   }
 
-  it('offers exactly the M1 settings: mode, single path, exclusions, depth, git program with a test button, remote name', async () => {
+  it('offers exactly these settings: mode, single path, exclusions, depth, git program with a test button, remote name, and the two Changes toggles', async () => {
     const { tab } = await createTab();
 
     const rows = flatten(tab.getSettingDefinitions());
 
-    expect(rows.map((row) => row.control?.key ?? 'render')).toEqual(['mode', 'singleRepoPath', 'excludedFolders', 'maxScanDepth', 'render', 'remoteName']);
-    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text']);
+    expect(rows.map((row) => row.control?.key ?? 'render')).toEqual([
+      'mode',
+      'singleRepoPath',
+      'excludedFolders',
+      'maxScanDepth',
+      'render',
+      'remoteName',
+      'confirmDiscard',
+      'askStageAllOnCommit',
+    ]);
+    expect(rows.map((row) => row.control?.type)).toEqual(['dropdown', 'folder', 'textarea', 'number', undefined, 'text', 'toggle', 'toggle']);
     expect(typeof rows[4]?.render).toBe('function');
   });
 
@@ -364,5 +373,17 @@ describe('SettingsTab', () => {
     expect(tab.getControlValue('mode')).toBe('single');
     expect(tab.getControlValue('maxScanDepth')).toBe(6);
     expect(tab.getControlValue('unknown')).toBeUndefined();
+  });
+
+  it('reads and writes the two Changes toggles, which are on by default, and ignores values that are not on or off', async () => {
+    const { tab, store } = await createTab();
+    expect([tab.getControlValue('confirmDiscard'), tab.getControlValue('askStageAllOnCommit')]).toEqual([true, true]);
+
+    tab.setControlValue('confirmDiscard', false);
+    tab.setControlValue('askStageAllOnCommit', false);
+    tab.setControlValue('askStageAllOnCommit', 'yes');
+
+    expect(store.settings).toMatchObject({ confirmDiscard: false, askStageAllOnCommit: false });
+    expect([tab.getControlValue('confirmDiscard'), tab.getControlValue('askStageAllOnCommit')]).toEqual([false, false]);
   });
 });
