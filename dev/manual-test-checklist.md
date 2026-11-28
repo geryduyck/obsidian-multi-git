@@ -110,3 +110,12 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Pop-out window: popovers and announcements still work.
 - Release: `npm run release`, copy `release/multi-git/` into a real vault and enable it.
 
+### Fix round A (final phase)
+
+- Delete a branch whose shared copy has colleague commits: the dialog names the count; ticking the shared-copy box is the consent. Offline: no shared-copy tick box, with a sentence explaining why.
+- Merge with "Delete branch" plus "Also delete from the shared copy" while a colleague pushes during the dialog: branch deleted locally, shared copy kept, notice. Same for Approve with a late fix by the author.
+- "Park changes and merge" plus "Delete branch": the branch stays; switching back restores the parked work.
+- Park an untracked file, then get a same-named file on the branch (pull or commit): the notice names the files; move them, switch away and back, it restores.
+- Restore with a local edit overlapping a stashed file: no stray new files remain and the notice quotes git. Two parked sets for one branch: the notice mentions the earlier one.
+- A branch and a tag with the same name: push, merge and the status head all work.
+

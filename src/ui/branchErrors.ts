@@ -1,6 +1,7 @@
 import { type BranchNameProblem, InvalidBranchNameError } from '../core/services/branchName';
 import { BranchProtectedError, UnusableBranchNameError } from '../core/services/BranchService';
 import { gitErrorKind } from '../core/services/errorKind';
+import type { RestoreResult } from '../core/services/ParkedChangesService';
 import { SwitchBlockedError } from '../core/services/SwitchFlow';
 import { STRINGS } from './strings';
 
@@ -37,4 +38,18 @@ export function describeBranchError(error: unknown): string {
   const kind = gitErrorKind(error);
   if (kind === 'dirtyTree' || kind === 'conflict') return text.clashes;
   return firstLine(error);
+}
+
+/**
+ * What follows "could not be restored yet. They are still parked." in the notice: the files that stood in the way (found before anything
+ * was touched), or what git said.
+ */
+export function describeRestoreFailure(failure: { message: string; clash?: readonly string[] }): string {
+  const clash = failure.clash ?? [];
+  return clash.length > 0 ? STRINGS.branches.notices.restoreClash(clash) : failure.message;
+}
+
+/** The extra sentence after a restore that worked while earlier parked changes of the same branch still wait. Null when there are none. */
+export function olderParkedNotice(branch: string, restore: RestoreResult | null | undefined): string | null {
+  return restore?.status === 'restored' && restore.older !== undefined && restore.older > 0 ? STRINGS.branches.notices.olderParked(branch, restore.older) : null;
 }

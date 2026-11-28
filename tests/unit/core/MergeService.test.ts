@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { MergeSource } from '../../../src/core/services/MergeService';
 import { defaultMergeMessage, fullRef } from '../../../src/core/services/MergeService';
+import { StatusService } from '../../../src/core/services/StatusService';
 import { commit, read } from '../../helpers/branchHelpers';
 import { commitFile } from '../../helpers/gitFixtures';
 import { createMergeFixture, ID, type MergeFixture } from '../../helpers/mergeFixture';
@@ -146,5 +147,20 @@ describe('MergeService.abort', () => {
     expect(await f.mergeService.abort(ID)).toBe(false);
 
     expect(f.git('status', '--porcelain')).toBe('M  README.md');
+  });
+});
+
+describe('a tag with the same name as the branch', () => {
+  it('does not confuse the branch name: git shortens it to "heads/v1", Multi Git still reads "v1" (merge, push and the head key)', async () => {
+    const f = await createMergeFixture();
+    f.branchWith('feature/x', [['x.md', 'x\n']]);
+    f.git('switch', '-c', 'v1');
+    f.git('tag', 'v1');
+    expect(f.git('symbolic-ref', '--short', 'HEAD')).toBe('heads/v1');
+
+    expect(await f.mergeService.merge(ID, { into: 'v1', source: source('feature/x'), style: 'commit' })).toMatchObject({ status: 'merged' });
+    expect(await f.sync.push(ID)).toMatchObject({ status: 'pushed', branch: 'v1', setUpstream: true });
+    const runner = f.store.context(ID)?.runner;
+    expect((await new StatusService(runner as NonNullable<typeof runner>).readHeadKey()).endsWith('|v1')).toBe(true);
   });
 });

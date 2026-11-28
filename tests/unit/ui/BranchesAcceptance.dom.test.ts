@@ -11,6 +11,7 @@ import { BranchActions, PendingSwitch } from '../../../src/ui/integration/Branch
 import type { ConfirmOptions, ConfirmResult } from '../../../src/ui/modals/ConfirmModal';
 import { currentBranch, localBranches, read, stashCount } from '../../helpers/branchHelpers';
 import { type ChangesFixture, createChangesFixture } from '../../helpers/changesFixture';
+import { commitFile, setIdentity } from '../../helpers/gitFixtures';
 import { createStubApp, installObsidianDomHelpers, Modal, type Modal as StubModal,Notice } from '../../stubs/obsidian';
 
 /** Waits until `condition` is true: the services answer after git has finished. */
@@ -417,6 +418,32 @@ describe('Branches acceptance (functional plan 7)', () => {
 
       expect(localBranches(f)).toEqual(['main', 'unfinished']);
       expect(notices()).toEqual([]);
+    });
+
+    it('says how many save points exist only on the shared copy, and ticking the shared copy is the confirmation to lose them', async () => {
+      const { f, actions } = await setup();
+      const remote = f.sandbox.path('remote.git');
+      f.sandbox.git(f.sandbox.root, 'init', '--bare', '--initial-branch=main', remote);
+      f.git('remote', 'add', 'origin', remote);
+      f.git('push', '-u', 'origin', 'main');
+      f.git('switch', '-c', 'shared');
+      f.git('push', '-u', 'origin', 'shared');
+      f.git('switch', 'main');
+      const colleague = f.sandbox.path('colleague');
+      f.sandbox.git(f.sandbox.root, 'clone', remote, colleague);
+      setIdentity(f.sandbox, colleague, { name: 'Colleague', email: 'colleague@example.test' });
+      f.sandbox.git(colleague, 'switch', 'shared');
+      commitFile(f.sandbox, colleague, 'c1.md', '1', 'Colleague one');
+      commitFile(f.sandbox, colleague, 'c2.md', '2', 'Colleague two');
+      f.sandbox.git(colleague, 'push', 'origin', 'shared');
+      await f.store.refreshBranches(f.repo.id);
+      confirmAnswer = { confirmed: true, remember: true };
+
+      await actions.deleteBranch(f.repo.id, 'shared');
+
+      expect(confirmations[0]?.message).toContain('The shared copy (origin) has 2 save points that are not in main. They would be lost if you also delete the branch from there.');
+      expect(notices()).toEqual(['Deleted shared from this computer and from origin.']);
+      expect(f.git('ls-remote', '--heads', 'origin')).not.toContain('shared');
     });
 
     it('offers to delete the branch of the shared copy too, as a separate choice, and does so only when ticked', async () => {

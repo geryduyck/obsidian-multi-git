@@ -1,5 +1,6 @@
 import { TypedEmitter } from '../../shared/emitter';
 import { type Scheduler, windowScheduler } from '../../shared/scheduler';
+import { readCurrentBranch } from '../git/currentBranch';
 import { GitError } from '../git/errors';
 import type { GitCommandRunner } from '../git/GitRunner';
 import type { RepoStore } from '../repo/RepoStore';
@@ -258,7 +259,8 @@ export class SyncService {
       const setUpstream = head.upstream === null || (sameRemote && head.upstream !== `${ctx.remote}/${branch}`);
       const ahead = head.upstream === null ? null : await this.countAhead(ctx.runner, options.branch);
 
-      const args = ['push', ...(setUpstream ? ['-u'] : []), ctx.remote, options.branch === undefined ? branch : `refs/heads/${branch}:refs/heads/${branch}`];
+      // The full ref names: a tag with the same name as the branch would make the bare name ambiguous ("matches more than one").
+      const args = ['push', ...(setUpstream ? ['-u'] : []), ctx.remote, `refs/heads/${branch}:refs/heads/${branch}`];
       if (!(await ctx.git(args))) return { status: 'cancelled' };
       return { status: 'pushed', branch, remote: ctx.remote, setUpstream, ahead };
     });
@@ -366,13 +368,10 @@ export class SyncService {
   }
 
   private async readHead(runner: GitCommandRunner): Promise<HeadInfo> {
-    const [branch, sha] = await Promise.all([
-      this.quiet(runner, ['symbolic-ref', '-q', '--short', 'HEAD']),
-      this.quiet(runner, ['rev-parse', '-q', '--verify', 'HEAD']),
-    ]);
+    const [branch, sha] = await Promise.all([readCurrentBranch(runner), this.quiet(runner, ['rev-parse', '-q', '--verify', 'HEAD'])]);
     // A branch whose upstream was deleted on the remote has none that git can name: it is treated as having none.
-    const upstream = branch === '' ? '' : await this.quiet(runner, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
-    return { branch: branch === '' ? null : branch, sha, upstream: upstream === '' ? null : upstream };
+    const upstream = branch === null ? '' : await this.quiet(runner, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+    return { branch, sha, upstream: upstream === '' ? null : upstream };
   }
 
   private async countAhead(runner: GitCommandRunner, branch?: string): Promise<number | null> {

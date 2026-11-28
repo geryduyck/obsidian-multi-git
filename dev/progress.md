@@ -23,7 +23,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M7 Reviews | done |
 | M8 History graph | done |
 | M9 Polish | done |
-| Final phase | not started |
+| Final phase | in progress (verification found defects, fix rounds A and B running) |
 
 ## Known issues
 
@@ -131,4 +131,13 @@ None yet.
 - Deviations: decisions.md #19
 - Performance (this machine): discovery of 20 repos 5 ms (target 2 s), first history page of 200 commits on a 5,000-commit repo 32 ms (target 1 s), status of 2,000 files 71 ms (target 500 ms). All targets met.
 - Known issues: while another operation runs, stage and unstage buttons stay enabled and their clicks are queued with no spinner (only the commit button shows the busy state); HistoryPanel.ts is about 640 lines; the branch switcher command uses Obsidian's own search dialog (its own focus handling); busy announcements cover only the selected repository.
+
+## Final phase
+- Clean install (`rm -rf node_modules && npm ci`), `npm run check` and `npm run build`: all green (91 files, 1524 tests, 0 vulnerabilities).
+- Two read-only final verifiers ran in parallel (coverage matrix against the functional plan; safety and git flows with real-git reproductions). Both returned FAIL. No blocking findings; the coverage matrix is otherwise DONE for every FP section and acceptance criterion.
+- Important findings to fix (all reproduced or confirmed):
+  - Round A (parking, discard, branch deletion, merge cleanup): F1 discard of an intent-to-add rename empties the file; F2 deleting a remote branch destroys commits that exist only on the shared copy (also during Approve when the author pushed late); F3 "Park changes and merge" plus "Delete branch" strands the parked work; F4 a failed parked restore applies part of the stash with a meaningless message, F8 fallback `stash pop` conflict not detected, F15 `symbolic-ref --short` wrong when a tag has the branch's name.
+  - Round B (conflicts, repo disappearance, review checkout, wording): F5 a terminal cherry-pick or revert can be classified as a parked restore and Finish drops the stash; F11 resolver save overwrites a file changed on disk; F12 Cancel fails after a resolved file is edited again; F13 external rebase conflict shows Mine and Theirs inverted; F16 commit without a git identity gives a dead-end message; C1 selected repo that disappears is not rescanned automatically (FP 4.3); C2 "Check out to test" leaves a stale local copy; F17 wording ("HEAD", "clean tree", "next commit").
+- Minor findings left as known issues: F6 cancel of a parked restore removes a pre-existing empty folder; F7 no per-repo re-entrancy guard in SwitchFlow (misfiled park under a double run, nothing lost); F9 parked changes made on a detached HEAD cannot be restored from the UI; F10 "Commit first" stages everything and Cancel leaves it staged; DiffService revs are not validated; image side-by-side preview for binary diffs not built; dropdown dirty dot and colours for never-selected repos; status bar repo not refreshed by vault events unless selected; tests missing for sidebar-visible refresh and for excluded-folder or depth rescans; `main.ts` and `HistoryPanel.ts` are about 640 lines.
+- After both fix rounds: re-run the gate, ask the safety verifier to re-run its reproductions against the fixed code, then finalise the checklist, generate the test vault and commit "Release candidate 0.1.0".
 

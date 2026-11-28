@@ -154,3 +154,10 @@ Entry format:
 - Why: usable with a screen reader and the keyboard without slowing the gate.
 - Impact for the user: none visible for sighted mouse users.
 
+## #20 (final phase, fix round A) Safety fixes after final verification
+- Plan said: delete confirm counts unmerged work on the local branch (FP 7.4); parked restore pops the latest stash for the branch (TP 3.5); push uses `git push <remote> <branch>`.
+- Problem: the final safety verifier reproduced data loss: remote branch delete dropped commits that only exist on the shared copy (also during Approve when the author pushed late); "Park changes and merge" plus "Delete branch" stranded the parked work; a failed restore applied part of a stash; discard emptied an intent-to-add rename; a branch and a tag with the same name broke `symbolic-ref --short` and push.
+- Chosen: before any `push --delete`, inspect the shared copy (`ls-remote`, one-branch fetch with `--no-write-fetch-head`), count commits not in main, show the number and require the same consent as for local work; keep the shared copy when it cannot be inspected or has newer work than what was merged; keep a branch that holds parked changes instead of deleting it; refuse a restore before touching anything when a stashed new file collides with a file in the tree, and clean up files a failed pop introduced; older parked entries for a branch are announced, not auto-restored (stacked restores would make a later Cancel wipe the first); discard skips unstaged renames and copies; the current branch is read as the full `symbolic-ref -q HEAD`; pushes use the full refspec `refs/heads/<b>:refs/heads/<b>` (never `+`).
+- Why: removes every reproduced loss path while keeping the safety rules (no force, no lease).
+- Impact for the user: deletes and restores ask or explain more in the rare risky cases.
+

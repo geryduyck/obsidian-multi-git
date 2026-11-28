@@ -1,3 +1,6 @@
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { detachedParkKey } from '../../../src/core/services/ParkedChangesService';
@@ -86,18 +89,24 @@ describe('ParkedChangesService (functional plan 7.3, technical plan 3.5)', () =>
     expect(stashCount(f)).toBe(0);
   });
 
-  it('the latest parked changes of a branch win, the older ones stay parked', async () => {
+  it('the latest parked changes of a branch come back first; the older ones stay parked, are reported, and come back next', async () => {
     const f = await setup();
     f.write('first.md', 'first\n');
     await f.parked.park(f.repo.id, 'main');
     f.write('second.md', 'second\n');
     await f.parked.park(f.repo.id, 'main');
 
-    await f.parked.restore(f.repo.id, 'main');
+    expect(await f.parked.restore(f.repo.id, 'main')).toEqual({ status: 'restored', withIndex: true, older: 1 });
 
     expect(read(f, 'second.md')).toBe('second\n');
     expect(read(f, 'first.md')).toBeNull();
     expect(stashCount(f)).toBe(1);
+    expect((await f.parked.list(f.repo.id)).map((entry) => entry.branch)).toEqual(['main']);
+
+    // The older ones are not lost: the next restore brings them back, and says nothing is left behind them.
+    expect(await f.parked.restore(f.repo.id, 'main')).toEqual({ status: 'restored', withIndex: true });
+    expect(read(f, 'first.md')).toBe('first\n');
+    expect(stashCount(f)).toBe(0);
   });
 
   it('says there is nothing to restore when nothing was parked for the branch', async () => {
@@ -149,6 +158,74 @@ describe('ParkedChangesService (functional plan 7.3, technical plan 3.5)', () =>
     expect(stashCount(f)).toBe(1);
     expect(read(f, 'draft.md')).toBe('a new file with the same name\n');
     expect(f.store.getState(f.repo.id)?.parkedRestore).toBeNull();
+  });
+
+  it('refuses before it touches anything when a new file of the parked changes is in the way, names the files, and keeps everything parked', async () => {
+    const f = await setup();
+    f.write('README.md', '# parked edit\n');
+    f.write('draft.md', 'parked draft\n');
+    f.write('notes/idea.md', 'parked idea\n');
+    await f.parked.park(f.repo.id, 'main');
+    // The branch now tracks a file with the name of a parked new file, and another new file stands where a parked one belongs.
+    commit(f, 'draft.md', 'tracked now\n');
+    f.write('notes/idea.md', 'a file of mine\n');
+
+    const result = await f.parked.restore(f.repo.id, 'main');
+
+    expect(result).toMatchObject({ status: 'failed', clash: ['draft.md', 'notes/idea.md'] });
+    expect(stashCount(f)).toBe(1);
+    expect(read(f, 'draft.md')).toBe('tracked now\n');
+    expect(read(f, 'notes/idea.md')).toBe('a file of mine\n');
+    expect(read(f, 'README.md')).toBe('# Project\n');
+    expect(f.git('status', '--porcelain')).toBe('?? notes/');
+    expect(f.store.getState(f.repo.id)?.parkedRestore).toBeNull();
+
+    // Once the files are out of the way, the same parked changes come back.
+    f.git('mv', 'draft.md', 'draft-tracked.md');
+    f.git('commit', '-m', 'rename');
+    rmSync(join(f.dir, 'notes', 'idea.md'));
+    expect(await f.parked.restore(f.repo.id, 'main')).toMatchObject({ status: 'restored' });
+    expect(read(f, 'draft.md')).toBe('parked draft\n');
+    expect(read(f, 'notes/idea.md')).toBe('parked idea\n');
+  });
+
+  it('when git refuses an overlapping edit after bringing the new files, it takes those files away again and says what git said, so a retry works', async () => {
+    const f = await setup();
+    f.write('README.md', '# parked edit\n');
+    f.write('fresh/new.md', 'a new file\n');
+    await f.parked.park(f.repo.id, 'main');
+    f.write('README.md', '# my local edit\n');
+
+    const result = await f.parked.restore(f.repo.id, 'main');
+
+    expect(result.status).toBe('failed');
+    expect((result as { message: string }).message).toContain('Your local changes to the following files would be overwritten by merge: README.md');
+    expect(read(f, 'fresh/new.md')).toBeNull();
+    expect(existsSync(join(f.dir, 'fresh'))).toBe(false);
+    expect(f.git('status', '--porcelain')).toBe(' M README.md');
+    expect(read(f, 'README.md')).toBe('# my local edit\n');
+    expect(stashCount(f)).toBe(1);
+
+    // The user drops the local edit and tries again: nothing was half applied, so the parked changes come back.
+    f.git('checkout', '--', 'README.md');
+    expect(await f.parked.restore(f.repo.id, 'main')).toMatchObject({ status: 'restored' });
+    expect(read(f, 'fresh/new.md')).toBe('a new file\n');
+  });
+
+  it('a conflict of the second attempt (without the index) is a conflict, not a restore: the stash stays and the conflict files are reported', async () => {
+    const f = await setup();
+    f.write('README.md', '# parked version\n');
+    f.git('add', 'README.md');
+    f.write('other.md', 'other\n');
+    await f.parked.park(f.repo.id, 'main');
+    // The branch changes the same line, and the index of the parked changes cannot be put back on it.
+    commit(f, 'README.md', '# committed version\n');
+
+    const result = await f.parked.restore(f.repo.id, 'main');
+
+    expect(result).toEqual({ status: 'conflict', files: ['README.md'] });
+    expect(stashCount(f)).toBe(1);
+    expect(f.store.getState(f.repo.id)?.parkedRestore).toMatchObject({ branch: 'main', files: ['README.md'] });
   });
 
   it('forgets an earlier conflict when the changes come back cleanly', async () => {

@@ -5,7 +5,7 @@ import { gitErrorKind } from '../../core/services/errorKind';
 import type { MergeDefaults, MergeFlow, MergeOutcome, MergeUi, MergeVariant } from '../../core/services/MergeFlow';
 import { type MergeSource, MissingBranchError } from '../../core/services/MergeService';
 import type { RestoreResult } from '../../core/services/ParkedChangesService';
-import { describeBranchError } from '../branchErrors';
+import { describeBranchError, describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import { MergeModal } from '../modals/MergeModal';
 import { SwitchGuardModal } from '../modals/SwitchGuardModal';
@@ -134,12 +134,20 @@ export class MergeActions implements MergeApi {
     if (removal.status === 'deleted') {
       if (removal.where === 'remote') notify(text.deletedRemote(source.label, remote));
       else if (removal.remoteDeleted) notify(text.deletedBoth(source.label, remote));
+      else if (removal.remoteKept === 'newerWork') notify(text.keptNewer(source.label, remote, true));
+      else if (removal.remoteKept === 'unreadable') notify(text.keptUnreadable(source.label, remote, true));
       else if (removal.remoteError !== null) notify(text.deleteRemoteFailed(source.label, remote, removal.remoteError));
       else notify(text.deleted(source.label));
     } else if (removal.status === 'failed') {
       notify(text.deleteFailed(source.label, describeBranchError(removal.error)));
     } else if (removal.reason === 'pushNotDone') {
       notify(text.deleteKept(source.label));
+    } else if (removal.reason === 'parkedHere') {
+      notify(text.deleteKeptParked(source.label));
+    } else if (removal.reason === 'newerWork') {
+      notify(text.keptNewer(source.label, remote, false));
+    } else if (removal.reason === 'unreadable') {
+      notify(text.keptUnreadable(source.label, remote, false));
     }
     this.reportEnding(outcome);
   }
@@ -168,7 +176,9 @@ export class MergeActions implements MergeApi {
     if (restore === null) return;
     if (restore.status === 'restored') notify(notices.restored(ending.main));
     else if (restore.status === 'conflict') notify(notices.restoreConflict(ending.main));
-    else if (restore.status === 'failed') notify(notices.restoreFailed(ending.main, restore.message));
+    else if (restore.status === 'failed') notify(notices.restoreFailed(ending.main, describeRestoreFailure(restore)));
+    const older = olderParkedNotice(ending.main, restore);
+    if (older !== null) notify(older);
   }
 
   private reportParkedElsewhere(parkedFrom: string | null): void {

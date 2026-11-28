@@ -147,7 +147,8 @@ export class ChangesService {
         const current = fresh.get(file.path);
         if (current === undefined || (file.kind === 'untracked') !== (current === 'untracked')) skipped.push(file.path);
         // A file marked "intent to add" has an empty copy in the index: restoring it would empty the file.
-        else if (current === 'added') skipped.push(file.path);
+        // Git shows such a file as added, or as renamed or copied when it matches a file that is gone or still there.
+        else if (current === 'added' || current === 'renamed' || current === 'copied') skipped.push(file.path);
         else if (current === 'untracked') untracked.push(file.path);
         else tracked.push(file.path);
       }

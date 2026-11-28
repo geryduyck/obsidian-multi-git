@@ -8,6 +8,7 @@ import {
   parseRecentBranches,
   RECENT_BRANCH_ARGS,
 } from '../git/branchParser';
+import { readCurrentBranch } from '../git/currentBranch';
 import type { GitCommandRunner } from '../git/GitRunner';
 import type { RepoStore } from '../repo/RepoStore';
 import type { BranchListing, BranchSnapshot, LocalBranch, RemoteBranch, RepoInfo } from '../repo/types';
@@ -61,6 +62,8 @@ export class UnmergedBranchError extends Error {
     readonly branch: string,
     /** Number of commits that are not in main. Null when that could not be counted. */
     readonly count: number | null,
+    /** Number of commits on the shared copy that are not in main (0 when the shared copy is not touched or has none). */
+    readonly sharedCount = 0,
   ) {
     super(`${branch} has commits that are not in main.`);
     this.name = 'UnmergedBranchError';
@@ -81,25 +84,60 @@ export interface DeletePlan {
   notInDefault: number | null;
   /** True when the branch has parked changes (they stay parked in git's stash list). */
   hasParked: boolean;
-  /** The branch with the same name on the remote, or null when there is none. */
-  remoteBranch: { remote: string; name: string } | null;
+  /**
+   * The branch with the same name on the remote, or null when there is none. `notInDefault` counts the commits on it (as the remote
+   * has them right now) that are not in the default branch, which deleting it there would lose. Null when the shared copy could not be looked at:
+   * it is not deleted then.
+   */
+  remoteBranch: { remote: string; name: string; notInDefault: number | null } | null;
   isDefault: boolean;
   isCurrent: boolean;
 }
 
 export interface DeleteOptions {
-  /** The user confirmed that commits which are not in main are lost. */
+  /** The user confirmed that commits which are not in main are lost (on this computer, and on the shared copy when that is deleted too). */
   discardUnmerged: boolean;
   /** Also delete the branch on the remote (a separate, explicit choice). */
   deleteRemote: boolean;
+  /** For a branch that was just merged: the commit that was merged. See `SharedCopyOptions`. */
+  mergedTip?: string;
 }
+
+/** What the delete of a branch on the remote needs besides the name. */
+export interface SharedCopyOptions {
+  /** The user confirmed that commits on the shared copy which are not in main are lost. */
+  discardUnmerged: boolean;
+  /**
+   * For a branch that was just merged: the commit that was merged. The shared copy is then only deleted when everything on it is in main
+   * or in this commit. A colleague who pushed a late fix while the merge ran has work on it that was not merged: no confirmation
+   * can override that, the shared copy is kept.
+   */
+  mergedTip?: string;
+}
+
+/** Why the shared copy was left alone although it was to be deleted: it could not be looked at, or it holds work that was not merged. */
+export type SharedKept = 'unreadable' | 'newerWork';
 
 export interface DeleteResult {
   /** True when the branch was deleted on the remote too. */
   remoteDeleted: boolean;
   /** The reason the remote branch was not deleted, when it was asked for. */
   remoteError: string | null;
+  /** Set when the shared copy was deliberately kept. */
+  remoteKept: SharedKept | null;
 }
+
+/** What the remote has for a branch, read just now. */
+type SharedCopy =
+  | { status: 'gone' }
+  | { status: 'unreadable' }
+  | {
+      status: 'known';
+      /** Commits on it that are not in the default branch. */
+      notInDefault: number;
+      /** Commits on it that are neither in the default branch nor in the merged commit. 0 when no merged commit was given. */
+      notMerged: number;
+    };
 
 /** Counts of commits are asked per branch: this many at a time. */
 const COUNT_CONCURRENCY = 4;
@@ -207,11 +245,15 @@ export class BranchService {
     const refs = await this.readRefs(runner);
     const defaultBranch = await this.detectDefault(runner, repoId, refs);
     const remoteName = this.options.getRemoteName();
-    const remoteBranch = refs.remote.find((ref) => ref.remote === remoteName && ref.name === branch) ?? null;
+    const known = refs.remote.some((ref) => ref.remote === remoteName && ref.name === branch);
+    // The shared copy is read from the remote itself (the last fetch may be old), so the dialog can say what deleting it would lose.
+    const defaultRef = this.defaultRef(refs, defaultBranch);
+    const shared = known ? await this.run(repoId, this.options.labels.delete, (work) => this.inspectSharedCopy(work.runner, remoteName, branch, defaultRef)) : null;
     return {
       notInDefault: await this.countNotInDefault(runner, refs, defaultBranch, branch),
       hasParked: (await this.options.parked.listWith(runner)).some((entry) => entry.branch === branch),
-      remoteBranch: remoteBranch ? { remote: remoteBranch.remote, name: remoteBranch.name } : null,
+      // A branch that is gone from the remote has nothing to delete there.
+      remoteBranch: known && shared?.status !== 'gone' ? { remote: remoteName, name: branch, notInDefault: shared?.status === 'known' ? shared.notInDefault : null } : null,
       isDefault: branch === defaultBranch,
       isCurrent: refs.local.some((ref) => ref.name === branch && ref.current),
     };
@@ -286,7 +328,9 @@ export class BranchService {
   /**
    * Deletes a local branch. Main and the current branch are refused. A branch with commits that are not in
    * main is only deleted with `discardUnmerged`, otherwise `UnmergedBranchError` says how many commits would be
-   * lost. The branch on the remote is only deleted with `deleteRemote`.
+   * lost. The branch on the remote is only deleted with `deleteRemote`, and only after the remote itself was asked what is on
+   * it: commits there that are not in main need `discardUnmerged` too, a remote that cannot be asked is left alone
+   * (`remoteKept`), and so is one with work that a merge did not include (`mergedTip`).
    */
   async delete(repoId: string, branch: string, options: DeleteOptions): Promise<DeleteResult> {
     this.assertUsable(branch);
@@ -296,8 +340,15 @@ export class BranchService {
       if (branch === defaultBranch) throw new BranchProtectedError('default', branch);
       if (refs.local.some((ref) => ref.name === branch && ref.current)) throw new BranchProtectedError('current', branch);
 
+      // Look at the shared copy before anything is deleted: a refusal then leaves everything as it was.
+      const remoteName = this.options.getRemoteName();
+      const hasSharedCopy = options.deleteRemote && refs.remote.some((ref) => ref.remote === remoteName && ref.name === branch);
+      const shared = hasSharedCopy ? await this.inspectSharedCopy(runner, remoteName, branch, this.defaultRef(refs, defaultBranch), options.mergedTip) : null;
+      // A shared copy that holds work the merge did not include is kept, whatever the user confirmed: nothing is lost there.
+      const sharedLoses = shared?.status === 'known' && shared.notMerged === 0 ? shared.notInDefault : 0;
+
       const notInDefault = await this.countNotInDefault(runner, refs, defaultBranch, branch);
-      if ((notInDefault === null || notInDefault > 0) && !options.discardUnmerged) throw new UnmergedBranchError(branch, notInDefault);
+      if ((notInDefault === null || notInDefault > 0 || sharedLoses > 0) && !options.discardUnmerged) throw new UnmergedBranchError(branch, notInDefault, sharedLoses);
 
       if (notInDefault === 0) {
         try {
@@ -310,31 +361,32 @@ export class BranchService {
         await runner.raw(['branch', '-D', branch]);
       }
 
-      const remoteName = this.options.getRemoteName();
-      if (!options.deleteRemote || !refs.remote.some((ref) => ref.remote === remoteName && ref.name === branch)) {
-        return { remoteDeleted: false, remoteError: null };
-      }
+      if (shared === null) return { remoteDeleted: false, remoteError: null, remoteKept: null };
       try {
-        // It talks to the remote: the network environment keeps the user's own ssh command (key file, jump host).
-        await runner.raw(['push', remoteName, '--delete', branch], { network: true });
-        return { remoteDeleted: true, remoteError: null };
+        return await this.deleteSharedCopy(runner, remoteName, branch, shared);
       } catch (error) {
-        return { remoteDeleted: false, remoteError: firstLine(error) };
+        return { remoteDeleted: false, remoteError: firstLine(error), remoteKept: null };
       }
     });
   }
 
   /**
    * Deletes a branch on the remote (`git push <remote> --delete <name>`) and leaves local branches alone. For a branch that was
-   * merged from the remote and has no local copy. Main is refused. Throws when the remote says no; callers ask the user first.
+   * merged from the remote and has no local copy. Main is refused. Before it deletes anything the remote is asked what is on the
+   * branch: commits that are not in main need `discardUnmerged` (`UnmergedBranchError`), a branch that cannot be looked at or that
+   * holds work that was not merged (`mergedTip`) is kept (`remoteKept`). Throws when the remote says no; callers ask the user first.
    */
-  async deleteRemote(repoId: string, remote: string, name: string): Promise<void> {
+  async deleteRemote(repoId: string, remote: string, name: string, options: SharedCopyOptions = { discardUnmerged: false }): Promise<DeleteResult> {
     this.assertUsable(name);
     this.assertUsable(remote);
-    await this.run(repoId, this.options.labels.delete, async ({ runner }) => {
+    return this.run(repoId, this.options.labels.delete, async ({ runner }) => {
       const refs = await this.readRefs(runner);
-      if (name === (await this.detectDefault(runner, repoId, refs))) throw new BranchProtectedError('default', name);
-      await runner.raw(['push', remote, '--delete', name], { network: true });
+      const defaultBranch = await this.detectDefault(runner, repoId, refs);
+      if (name === defaultBranch) throw new BranchProtectedError('default', name);
+
+      const shared = await this.inspectSharedCopy(runner, remote, name, this.defaultRef(refs, defaultBranch), options.mergedTip);
+      if (shared.status === 'known' && shared.notMerged === 0 && shared.notInDefault > 0 && !options.discardUnmerged) throw new UnmergedBranchError(name, 0, shared.notInDefault);
+      return this.deleteSharedCopy(runner, remote, name, shared);
     });
   }
 
@@ -350,6 +402,59 @@ export class BranchService {
       // Also after a failure: the operation may have changed part of the repository.
       await Promise.all([store.refreshStatus(repoId), store.refreshBranches(repoId)]);
     }
+  }
+
+  /**
+   * Asks the remote what its copy of a branch holds, so that deleting it never loses work nobody has seen. The tip is read with
+   * `ls-remote` (the last fetch may be old). A tip that this computer does not have yet is fetched first, the one branch only. Commits are
+   * counted by the tip itself, not by the remote-tracking branch. Anything that cannot be found out is `unreadable`: the caller keeps the branch.
+   */
+  private async inspectSharedCopy(runner: GitCommandRunner, remote: string, branch: string, defaultRef: string | null, mergedTip?: string): Promise<SharedCopy> {
+    const ref = `refs/heads/${branch}`;
+    let tip: string | undefined;
+    try {
+      const listing = await runner.raw(['ls-remote', remote, ref], { network: true });
+      tip = listing
+        .split('\n')
+        .map((line) => line.split('\t'))
+        .find((fields) => fields[1]?.trim() === ref)?.[0]
+        ?.trim();
+    } catch {
+      return { status: 'unreadable' };
+    }
+    if (tip === undefined || tip === '') return { status: 'gone' };
+    if (defaultRef === null) return { status: 'unreadable' };
+
+    let counts = await this.countOnSharedCopy(runner, defaultRef, tip, mergedTip);
+    if (counts === null) {
+      try {
+        // The remote has commits this computer never fetched (someone pushed after the last fetch). Fetch just this branch, without
+        // touching FETCH_HEAD, which is what "last fetched" is read from.
+        await runner.raw(['fetch', '--no-write-fetch-head', remote, ref], { network: true });
+      } catch {
+        return { status: 'unreadable' };
+      }
+      counts = await this.countOnSharedCopy(runner, defaultRef, tip, mergedTip);
+    }
+    return counts === null ? { status: 'unreadable' } : { status: 'known', ...counts };
+  }
+
+  private async countOnSharedCopy(runner: GitCommandRunner, defaultRef: string, tip: string, mergedTip?: string): Promise<{ notInDefault: number; notMerged: number } | null> {
+    const notInDefault = await this.quiet(runner, ['rev-list', '--count', `${defaultRef}..${tip}`]);
+    if (!/^\d+$/.test(notInDefault)) return null;
+    if (mergedTip === undefined) return { notInDefault: Number(notInDefault), notMerged: 0 };
+    const notMerged = await this.quiet(runner, ['rev-list', '--count', tip, `^${defaultRef}`, `^${mergedTip}`]);
+    return /^\d+$/.test(notMerged) ? { notInDefault: Number(notInDefault), notMerged: Number(notMerged) } : null;
+  }
+
+  /** `git push <remote> --delete <name>` for a shared copy that was inspected: only when it can be looked at and holds nothing that was not merged. */
+  private async deleteSharedCopy(runner: GitCommandRunner, remote: string, name: string, shared: SharedCopy): Promise<DeleteResult> {
+    if (shared.status === 'gone') return { remoteDeleted: false, remoteError: null, remoteKept: null };
+    if (shared.status === 'unreadable') return { remoteDeleted: false, remoteError: null, remoteKept: 'unreadable' };
+    if (shared.notMerged > 0) return { remoteDeleted: false, remoteError: null, remoteKept: 'newerWork' };
+    // It talks to the remote: the network environment keeps the user's own ssh command (key file, jump host).
+    await runner.raw(['push', remote, '--delete', `refs/heads/${name}`], { network: true });
+    return { remoteDeleted: true, remoteError: null, remoteKept: null };
   }
 
   private async readRefs(runner: GitCommandRunner): Promise<{ local: ParsedLocalRef[]; remote: ParsedRemoteRef[] }> {
@@ -374,17 +479,17 @@ export class BranchService {
     if (override !== undefined && override !== '' && this.exists(refs, override)) return override;
 
     const remote = this.options.getRemoteName();
-    const head = await this.quiet(runner, ['symbolic-ref', '--short', '-q', `refs/remotes/${remote}/HEAD`]);
-    if (head.startsWith(`${remote}/`)) {
-      const name = head.slice(remote.length + 1);
+    // The full ref is read: `--short` would answer `remotes/origin/main` when a local branch is called `origin/main`.
+    const head = await this.quiet(runner, ['symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`]);
+    if (head.startsWith(`refs/remotes/${remote}/`)) {
+      const name = head.slice(`refs/remotes/${remote}/`.length);
       if (name !== '' && this.exists(refs, name)) return name;
     }
 
     for (const name of ['main', 'master']) {
       if (refs.local.some((ref) => ref.name === name)) return name;
     }
-    const current = refs.local.find((ref) => ref.current)?.name ?? (await this.quiet(runner, ['symbolic-ref', '--short', '-q', 'HEAD']));
-    return current === '' ? null : current;
+    return refs.local.find((ref) => ref.current)?.name ?? (await readCurrentBranch(runner));
   }
 
   /** The ref to compare branches with: the local default branch, or the remote one when there is no local copy. */

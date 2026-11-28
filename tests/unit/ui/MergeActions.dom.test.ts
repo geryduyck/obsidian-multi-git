@@ -195,10 +195,10 @@ describe('MergeActions: the dialogs and notices around the merge flow (functiona
     });
 
     it('says what happened to the merged branch', () => {
-      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: false, remoteError: null } }));
-      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: true, remoteError: null } }));
-      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: false, remoteError: 'denied' } }));
-      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'remote', remoteDeleted: true, remoteError: null } }));
+      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: false, remoteError: null, remoteKept: null } }));
+      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: true, remoteError: null, remoteKept: null } }));
+      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: false, remoteError: 'denied', remoteKept: null } }));
+      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'remote', remoteDeleted: true, remoteError: null, remoteKept: null } }));
       actions.report('project', merged({ branchDelete: { status: 'failed', error: new Error('not merged\nmore') } }));
 
       expect(notices.filter((notice) => !notice.endsWith('merged into main.'))).toEqual([
@@ -208,6 +208,17 @@ describe('MergeActions: the dialogs and notices around the merge flow (functiona
         'Deleted feature/intro from origin.',
         'feature/intro was merged, but it could not be deleted. not merged',
       ]);
+    });
+
+    it('says why a branch was kept: it holds parked changes, or the shared copy has newer work or could not be looked at', () => {
+      actions.report('project', merged({ branchDelete: { status: 'skipped', reason: 'parkedHere' } }));
+      actions.report('project', merged({ branchDelete: { status: 'skipped', reason: 'newerWork' } }));
+      actions.report('project', merged({ branchDelete: { status: 'deleted', where: 'local', remoteDeleted: false, remoteError: null, remoteKept: 'unreadable' } }));
+
+      const kept = notices.filter((notice) => !notice.endsWith('merged into main.'));
+      expect(kept[0]).toBe('feature/intro was not deleted, because it still holds your parked changes. Switch to feature/intro to bring them back, then delete it when you are done.');
+      expect(kept[1]).toContain('feature/intro has newer work on the shared copy (origin) that was not merged, so it was kept there.');
+      expect(kept[2]).toContain('Deleted feature/intro from this computer. The shared copy of feature/intro (origin) was kept');
     });
 
     it('mentions the changes that were parked on the way and the parked changes of main that came back', () => {

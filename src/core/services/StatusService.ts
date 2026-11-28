@@ -1,3 +1,4 @@
+import { readCurrentBranch } from '../git/currentBranch';
 import type { GitCommandRunner } from '../git/GitRunner';
 import { parseStatusV2, STATUS_ARGS } from '../git/statusParser';
 import { headKey } from '../repo/status';
@@ -21,8 +22,8 @@ export class StatusService {
    * branch name. A cheap way to notice a commit or a branch switch done outside Obsidian.
    */
   async readHeadKey(): Promise<string> {
-    const [oid, branch] = await Promise.all([this.quiet(['rev-parse', '-q', '--verify', 'HEAD']), this.quiet(['symbolic-ref', '-q', '--short', 'HEAD'])]);
-    return headKey({ oid: oid === '' ? null : oid, head: branch === '' ? null : branch });
+    const [oid, branch] = await Promise.all([this.quiet(['rev-parse', '-q', '--verify', 'HEAD']), readCurrentBranch(this.runner)]);
+    return headKey({ oid: oid === '' ? null : oid, head: branch });
   }
 
   /** True while a merge waits to be finished (`MERGE_HEAD` exists). A merge does not move HEAD, so a terminal merge only shows up here. */

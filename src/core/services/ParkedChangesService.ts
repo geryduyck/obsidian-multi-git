@@ -1,6 +1,8 @@
+import { GitError } from '../git/errors';
 import type { GitCommandRunner } from '../git/GitRunner';
 import { parkedBranchOf, parkMessage, parseStashList, STASH_LIST_ARGS } from '../git/stashParser';
 import type { RepoStore } from '../repo/RepoStore';
+import { existsInRepo, removeUntrackedFiles, stashUntrackedFiles, trackedAmong } from '../repo/stashFiles';
 import type { ParkedEntry, RepoInfo } from '../repo/types';
 import { StatusService } from './StatusService';
 
@@ -21,24 +23,46 @@ export interface ParkedOptions {
  * What happened when parked changes came back:
  *
  *   none       nothing was parked for that branch
- *   restored   the changes are back (`withIndex`: also what was staged)
+ *   restored   the changes are back (`withIndex`: also what was staged). `older` is the number of earlier parked changes of the same
+ *              branch that are still parked (they come back the next time the branch is switched to)
  *   conflict   they clash with the files of the branch; the stash stays in the list and the store knows
- *   failed     git refused for another reason (`message` is git's first line); the stash stays in the list
+ *   failed     the changes did not come back and nothing was changed: the stash stays in the list. `clash` lists the new files of the
+ *              parked changes that exist on the branch already (checked before anything was touched); otherwise `message` is what git said
  */
 export type RestoreResult =
   | { status: 'none' }
-  | { status: 'restored'; withIndex: boolean }
+  | { status: 'restored'; withIndex: boolean; older?: number }
   | { status: 'conflict'; files: string[] }
-  | { status: 'failed'; message: string };
+  | { status: 'failed'; message: string; clash?: string[] };
 
 /** The label used to park changes made on a detached HEAD, which has no branch name. */
 export function detachedParkKey(shortId: string): string {
   return `(detached at ${shortId})`;
 }
 
-function firstLine(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.split('\n', 1)[0]?.trim() ?? '';
+/**
+ * What git said about a failed restore: its `error:` lines with the file names listed under them, without the advice and the status
+ * text around them. Empty when git printed no such line.
+ */
+function gitReason(error: unknown): string {
+  // A GitError keeps everything git printed in `stderr`; its message is the first line only (which can be unrelated status text).
+  const text = error instanceof GitError ? error.stderr : error instanceof Error ? error.message : String(error);
+  const reasons: { head: string; files: string[] }[] = [];
+  let current: { head: string; files: string[] } | null = null;
+  for (const line of text.split('\n')) {
+    if (/^error:/i.test(line)) {
+      current = { head: line.replace(/^error:\s*/i, '').trim(), files: [] };
+      reasons.push(current);
+    } else if (/^\s+\S/.test(line) && current !== null) {
+      current.files.push(line.trim());
+    } else if (line.trim() !== '') {
+      current = null;
+    }
+  }
+  return reasons
+    .filter((reason) => reason.head !== '')
+    .map((reason) => `${reason.head}${reason.files.length > 0 ? ` ${reason.files.join(', ')}` : ''}`.replace(/[.:]?$/, '.'))
+    .join(' ');
 }
 
 /**
@@ -90,14 +114,28 @@ export class ParkedChangesService {
   /**
    * Brings the parked changes of `branch` back into the working tree, with what was staged staged again when
    * git can do it. On a conflict the stash stays in the list and the store gets the state to pick up.
+   *
+   * Nothing is touched when the new files of the parked changes would land on files that exist already (`failed` with `clash`): git
+   * would bring back part of the changes and stop. When git still refuses halfway, the new files it brought are taken away again, so the
+   * working tree is as it was and the restore can be tried again. Only the latest parked changes of the branch come back; `older` says
+   * how many earlier ones wait.
    */
   async restore(repoId: string, branch: string): Promise<RestoreResult> {
     const { store } = this.options;
     return this.run(repoId, this.options.labels.restore, async ({ runner, repo }) => {
       await this.options.beforeWorkingTreeChange?.(repo);
 
-      const stash = (await this.listStashes(runner)).find((entry) => parkedBranchOf(entry.subject) === branch);
+      const matching = (await this.listStashes(runner)).filter((entry) => parkedBranchOf(entry.subject) === branch);
+      const stash = matching[0];
       if (!stash) return { status: 'none' } as const;
+      const older = matching.length - 1;
+
+      // Refuse before anything changes: a new file that is in the way would make git stop halfway.
+      const introduced = await stashUntrackedFiles(runner, stash.sha);
+      const tracked = await trackedAmong(runner, introduced);
+      const clash: string[] = [];
+      for (const path of introduced) if (tracked.has(path) || (await existsInRepo(repo, path))) clash.push(path);
+      if (clash.length > 0) return { status: 'failed', message: `These files are in the way: ${clash.join(', ')}.`, clash } as const;
 
       const conflictResult = async (): Promise<RestoreResult | null> => {
         const files = (await new StatusService(runner).read()).conflicted.map((file) => file.path);
@@ -105,25 +143,37 @@ export class ParkedChangesService {
         store.setParkedRestore(repoId, { branch, sha: stash.sha, files });
         return { status: 'conflict', files };
       };
+      const restored = (withIndex: boolean): RestoreResult => {
+        store.setParkedRestore(repoId, null);
+        return { status: 'restored', withIndex, ...(older > 0 ? { older } : {}) };
+      };
+      // Git brings the new files back before it merges the rest: when it stops, they are still there. None of them existed before.
+      const takeBack = async (): Promise<void> => {
+        await removeUntrackedFiles(runner, repo, introduced).catch(() => undefined);
+      };
 
+      let firstError: unknown;
       try {
         await runner.raw(['stash', 'pop', '--index', stash.ref]);
-        store.setParkedRestore(repoId, null);
-        return { status: 'restored', withIndex: true } as const;
-      } catch (firstError) {
+        // A conflict is printed on the standard output with an exit code that simple-git does not always turn into an error.
+        return (await conflictResult()) ?? restored(true);
+      } catch (error) {
+        firstError = error;
         // A conflict leaves the working tree half merged: never run a second attempt on top of it.
         const conflict = await conflictResult();
         if (conflict) return conflict;
-        try {
-          // The index could not be restored (for example because a file changed on this branch): the changes still can.
-          await runner.raw(['stash', 'pop', stash.ref]);
-          store.setParkedRestore(repoId, null);
-          return { status: 'restored', withIndex: false } as const;
-        } catch (secondError) {
-          const afterSecond = await conflictResult();
-          if (afterSecond) return afterSecond;
-          return { status: 'failed', message: firstLine(secondError) || firstLine(firstError) } as const;
-        }
+        await takeBack();
+      }
+
+      try {
+        // The index could not be restored (for example because a file changed on this branch): the changes still can.
+        await runner.raw(['stash', 'pop', stash.ref]);
+        return (await conflictResult()) ?? restored(false);
+      } catch (secondError) {
+        const conflict = await conflictResult();
+        if (conflict) return conflict;
+        await takeBack();
+        return { status: 'failed', message: gitReason(secondError) || gitReason(firstError) || 'git did not say why.' } as const;
       }
     });
   }

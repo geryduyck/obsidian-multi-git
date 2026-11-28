@@ -99,6 +99,22 @@ describe('PullFlow (functional plan 8: Pull with unfinished changes)', () => {
     expect(f.store.getState(ID)?.parkedRestore).toMatchObject({ branch: 'main', files: ['notes.md'] });
   });
 
+  it('"Park changes and pull" when the colleague added a file with the name of a parked new file: the files are named, the changes stay parked, and nothing is half applied', async () => {
+    const f = await createSyncFixture();
+    f.write('ideas.md', 'my ideas\n');
+    f.write('README.md', '# my edit\n');
+    f.colleaguePush('ideas.md', 'their ideas\n');
+    const me = user(f, ['park']);
+
+    const outcome = await f.pullFlow.run(ID, me.ui);
+
+    expect(outcome).toMatchObject({ status: 'updated', parkedFrom: 'main', restore: { status: 'failed', clash: ['ideas.md'] } });
+    expect(read(f, 'ideas.md')).toBe('their ideas\n');
+    expect(read(f, 'README.md')).toBe('# Fixture project\n');
+    expect(f.git('status', '--porcelain')).toBe('');
+    expect(stashCount(f)).toBe(1);
+  });
+
   it('"Commit first": the pull goes on after the commit and merges it with the colleague\'s work', async () => {
     const f = await setupDirty();
     const me = user(f, ['commit']);

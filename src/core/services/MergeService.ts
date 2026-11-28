@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { readCurrentBranch } from '../git/currentBranch';
 import { GitError } from '../git/errors';
 import { readGitDir } from '../git/fetchHead';
 import type { GitCommandRunner } from '../git/GitRunner';
@@ -130,6 +131,13 @@ export class MergeService {
     };
   }
 
+  /** The commit a branch is at right now, or null when it is not there (any more). Read-only. */
+  async tipOf(repoId: string, source: MergeSource): Promise<string | null> {
+    const { runner } = this.requireContext(repoId);
+    const tip = await this.quiet(runner, ['rev-parse', '-q', '--verify', `${this.checkedRef(source)}^{commit}`]);
+    return tip === '' ? null : tip;
+  }
+
   // -- changing --------------------------------------------------------------------------------
 
   /**
@@ -146,8 +154,8 @@ export class MergeService {
       await this.options.beforeWorkingTreeChange?.(repo);
       const ref = this.checkedRef(source);
 
-      const branch = await this.quiet(runner, ['symbolic-ref', '-q', '--short', 'HEAD']);
-      if (branch !== into) throw new WrongBranchError(into, branch === '' ? null : branch);
+      const branch = await readCurrentBranch(runner);
+      if (branch !== into) throw new WrongBranchError(into, branch);
       const before = await new StatusService(runner).read();
       if (before.mergeInProgress || before.conflicted.length > 0) throw new GitError('conflict', 'Another merge is waiting to be finished.', ['merge']);
       if (hasChanges(before)) throw new GitError('dirtyTree', 'There are uncommitted changes: commit or park them before merging.', ['merge']);

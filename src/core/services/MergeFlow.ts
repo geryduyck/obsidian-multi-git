@@ -2,7 +2,7 @@ import type { MergeFollowUp } from '../conflicts/mergeContext';
 import type { RepoStore } from '../repo/RepoStore';
 import { waitsForDecisions } from '../repo/status';
 import { hasRemote, type RepoInfo, type RepoState } from '../repo/types';
-import type { BranchService } from './BranchService';
+import type { BranchService, SharedKept } from './BranchService';
 import { type MergeResult, type MergeService, type MergeSource, type MergeStyle, MissingBranchError } from './MergeService';
 import type { ParkedChangesService, RestoreResult } from './ParkedChangesService';
 import { type GuardChoice, type GuardRequest, SwitchBlockedError, type SwitchFlow, type SwitchOutcome } from './SwitchFlow';
@@ -97,8 +97,12 @@ export type PushStep =
 
 /** What happened to the merged branch. */
 export type DeleteStep =
-  | { status: 'skipped'; reason: 'notAsked' | 'pushNotDone' }
-  | { status: 'deleted'; where: 'local' | 'remote'; remoteDeleted: boolean; remoteError: string | null }
+  /**
+   * `pushNotDone`: main did not reach the remote. `parkedHere`: the branch holds parked changes, which would become unreachable.
+   * `unreadable` and `newerWork`: the branch on the remote was kept (it could not be looked at, or it has work that was not merged).
+   */
+  | { status: 'skipped'; reason: 'notAsked' | 'pushNotDone' | 'parkedHere' | SharedKept }
+  | { status: 'deleted'; where: 'local' | 'remote'; remoteDeleted: boolean; remoteError: string | null; remoteKept: SharedKept | null }
   | { status: 'failed'; error: unknown };
 
 /** What every ending after the switch to main reports: where things stand. */
@@ -133,7 +137,7 @@ export type MergeOutcome =
 
 export interface MergeFlowOptions {
   store: RepoStore;
-  merge: Pick<MergeService, 'preview' | 'merge'>;
+  merge: Pick<MergeService, 'preview' | 'merge' | 'tipOf'>;
   /** Switches to main with the dirty guard of a branch switch. */
   switchFlow: Pick<SwitchFlow, 'run'>;
   sync: Pick<SyncService, 'pull' | 'push'>;
@@ -158,6 +162,8 @@ interface Run {
   remoteName: string;
   /** Where main was before the merge (HEAD of the status), to tell whether anything was merged. */
   mainBefore: string | null;
+  /** The commit the merged branch was at when it was merged: the branch on the remote is only deleted when it holds nothing newer. */
+  mergedTip: string | null;
   pulled: boolean;
 }
 
@@ -278,6 +284,7 @@ export class MergeFlow {
       hasRemote: remote,
       remoteName,
       mainBefore: null,
+      mergedTip: null,
       pulled: false,
     };
 
@@ -328,6 +335,7 @@ export class MergeFlow {
     const { store, merge } = this.options;
     const { repoId, main, source, choices } = run;
     run.mainBefore = (await store.refreshStatus(repoId))?.branch.oid ?? null;
+    run.mergedTip = await merge.tipOf(repoId, source);
 
     let result: MergeResult;
     try {
@@ -382,25 +390,33 @@ export class MergeFlow {
   /**
    * Deletes the merged branch when the user asked for it. A squash merge never looks merged to git, so the delete is the explicit one
    * the user confirmed in the dialog. The branch is kept when main could not be sent to the remote: it may be the only other copy.
+   * It is also kept when it holds the parked changes of the user (they would become unreachable), and its copy on the remote is kept
+   * when that holds work that was not merged (a colleague pushed a late fix while the dialog was open) or cannot be looked at.
    */
   private async deleteStep(run: Run, push: PushStep): Promise<DeleteStep> {
     const { choices, source, repoId } = run;
     if (!choices.deleteBranch) return { status: 'skipped', reason: 'notAsked' };
     if (run.hasRemote && choices.push && push.status !== 'pushed') return { status: 'skipped', reason: 'pushNotDone' };
+    if (source.kind === 'local' && this.holdsParkedChanges(run)) return { status: 'skipped', reason: 'parkedHere' };
 
     try {
+      const shared = { discardUnmerged: choices.style === 'squash', ...(run.mergedTip === null ? {} : { mergedTip: run.mergedTip }) };
       if (source.kind === 'remote') {
-        await this.options.branches.deleteRemote(repoId, run.remoteName, this.nameOf(source, run.remoteName));
-        return { status: 'deleted', where: 'remote', remoteDeleted: true, remoteError: null };
+        const result = await this.options.branches.deleteRemote(repoId, run.remoteName, this.nameOf(source, run.remoteName), shared);
+        if (result.remoteKept !== null) return { status: 'skipped', reason: result.remoteKept };
+        return { status: 'deleted', where: 'remote', remoteDeleted: true, remoteError: null, remoteKept: null };
       }
-      const result = await this.options.branches.delete(repoId, source.ref, {
-        discardUnmerged: choices.style === 'squash',
-        deleteRemote: choices.deleteRemoteBranch,
-      });
-      return { status: 'deleted', where: 'local', remoteDeleted: result.remoteDeleted, remoteError: result.remoteError };
+      const result = await this.options.branches.delete(repoId, source.ref, { ...shared, deleteRemote: choices.deleteRemoteBranch });
+      return { status: 'deleted', where: 'local', remoteDeleted: result.remoteDeleted, remoteError: result.remoteError, remoteKept: result.remoteKept };
     } catch (error) {
       return { status: 'failed', error };
     }
+  }
+
+  /** The branch has parked changes (the ones that were parked on the way to main, or older ones): deleting it would strand them. */
+  private holdsParkedChanges(run: Run): boolean {
+    if (run.parkedFrom === run.source.ref) return true;
+    return this.options.store.getState(run.repoId)?.parked.some((entry) => entry.branch === run.source.ref) === true;
   }
 
   // -- endings ---------------------------------------------------------------------------------

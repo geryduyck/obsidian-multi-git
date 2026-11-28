@@ -290,6 +290,27 @@ describe('ChangesService: discard', () => {
     expect(status?.unstaged).toEqual([]);
   });
 
+  it('skips files marked "intent to add" that git shows as renamed or copied: their edits are not emptied', async () => {
+    const f = await createChangesFixture();
+    const text = 'line1\nline2\nline3\nline4\nline5\nmy edit\n';
+    f.write('a.md', 'line1\nline2\nline3\nline4\nline5\n');
+    f.git('add', '--', 'a.md');
+    f.git('commit', '-m', 'a');
+    f.git('config', 'status.renames', 'copies');
+    rmSync(join(f.dir, 'a.md'));
+    f.write('b.md', text);
+    f.write('c.md', text);
+    f.git('add', '-N', '--', 'b.md', 'c.md');
+
+    const unstaged = (await f.status())?.unstaged ?? [];
+    expect(unstaged.map((file) => file.kind).sort()).toEqual(['copied', 'renamed']);
+    const result = await f.changes.discard('project', unstaged);
+
+    expect(result).toEqual({ restored: [], deleted: [], skipped: expect.arrayContaining(['b.md', 'c.md']) as string[] });
+    expect(readFileSync(join(f.dir, 'b.md'), 'utf8')).toBe(text);
+    expect(readFileSync(join(f.dir, 'c.md'), 'utf8')).toBe(text);
+  });
+
   it('only throws away the unstaged part: what was staged stays staged', async () => {
     const f = await createChangesFixture();
     f.write('README.md', 'staged version\n');

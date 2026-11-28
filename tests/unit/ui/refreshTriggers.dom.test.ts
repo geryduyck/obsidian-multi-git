@@ -41,7 +41,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
         if (args[0] === 'remote') return Promise.resolve('origin\n');
         if (args[0] === 'rev-parse' || args[0] === 'symbolic-ref') {
           headReads += 1;
-          return Promise.resolve(args[0] === 'symbolic-ref' ? 'main' : '1111111111111111111111111111111111111111');
+          return Promise.resolve(args[0] === 'symbolic-ref' ? 'refs/heads/main' : '1111111111111111111111111111111111111111');
         }
         if (args.includes('-z')) {
           statusReads += 1;

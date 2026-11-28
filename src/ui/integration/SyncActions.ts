@@ -6,6 +6,7 @@ import type { ChangesApi } from '../../core/services/ChangesService';
 import type { RestoreResult } from '../../core/services/ParkedChangesService';
 import type { PullFlow, PullOutcome, PullUi } from '../../core/services/PullFlow';
 import type { SyncActivity, SyncService } from '../../core/services/SyncService';
+import { describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import { ErrorDetailsModal } from '../modals/ErrorDetailsModal';
 import { SwitchGuardModal } from '../modals/SwitchGuardModal';
 import type { SyncApi } from '../sidebar/SidebarHost';
@@ -164,7 +165,9 @@ export class SyncActions implements SyncApi {
     const { notify } = this.deps;
     const notices = STRINGS.branches.notices;
     if (restore.status === 'conflict') notify(notices.restoreConflict(branch));
-    else if (restore.status === 'failed') notify(notices.restoreFailed(branch, restore.message));
+    else if (restore.status === 'failed') notify(notices.restoreFailed(branch, describeRestoreFailure(restore)));
+    const older = olderParkedNotice(branch, restore);
+    if (older !== null) notify(older);
   }
 
   /**

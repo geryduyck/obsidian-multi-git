@@ -1,5 +1,5 @@
-import { lstat, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { decodeUtf8, looksBinary } from '../conflicts/bytes';
 import { type DetectedMerge, mergeCommitMessage, type MergeContinuation, type MergeFollowUp, mergeMessageBranch, type MergeState } from '../conflicts/mergeContext';
@@ -10,6 +10,7 @@ import type { GitCommandRunner } from '../git/GitRunner';
 import { parseStashList, STASH_LIST_ARGS } from '../git/stashParser';
 import type { RepoStore } from '../repo/RepoStore';
 import { resolveInsideRepo } from '../repo/safePath';
+import { removeUntrackedFiles, stashUntrackedFiles } from '../repo/stashFiles';
 import type { ConflictCode, ConflictedFile, RepoInfo, RepoStatus } from '../repo/types';
 import type { ParkedChangesService } from './ParkedChangesService';
 import { StatusService } from './StatusService';
@@ -596,48 +597,12 @@ export class ConflictService {
    * git does not track. The parked changes themselves stay in the list. Returns the files that were removed.
    */
   private async takeBackRestore(runner: GitCommandRunner, repo: RepoInfo, stashSha: string): Promise<string[]> {
-    // The third parent of a parked copy holds the new (untracked) files. A parked copy without any has no third parent.
-    const introduced = (await this.quiet(runner, ['ls-tree', '-r', '--name-only', '-z', `${stashSha}^3`], false)).split('\0').filter(Boolean);
+    const introduced = await stashUntrackedFiles(runner, stashSha);
 
     await runner.raw(['reset', '--merge']);
 
     // After the reset the index is HEAD again: what it holds is what the branch tracks.
-    const tracked = new Set<string>();
-    for (let i = 0; i < introduced.length; i += 100) {
-      const part = introduced.slice(i, i + 100);
-      const output = await this.quiet(runner, [LITERAL, 'ls-files', '-z', '--', ...part], false);
-      for (const path of output.split('\0')) if (path !== '') tracked.add(path);
-    }
-
-    const removed: string[] = [];
-    for (const path of introduced) {
-      if (tracked.has(path)) continue;
-      if (await this.removeNewFile(repo, path)) removed.push(path);
-    }
-    return removed;
-  }
-
-  /** Deletes one plain file that git does not track, and the folders that were left empty. */
-  private async removeNewFile(repo: RepoInfo, repoPath: string): Promise<boolean> {
-    try {
-      const target = await resolveInsideRepo(repo.absPath, repoPath);
-      const info = await lstat(target);
-      if (!info.isFile() && !info.isSymbolicLink()) return false;
-      await unlink(target);
-
-      // The folders the new file lived in go too while they are empty (`rmdir` refuses a folder that holds anything).
-      const root = await realpath(repo.absPath);
-      for (let folder = dirname(target); folder.length > root.length && folder.startsWith(root); folder = dirname(folder)) {
-        try {
-          await rmdir(folder);
-        } catch {
-          break;
-        }
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    return removeUntrackedFiles(runner, repo, introduced);
   }
 
   private async quiet(runner: GitCommandRunner, args: readonly string[], trim = true): Promise<string> {

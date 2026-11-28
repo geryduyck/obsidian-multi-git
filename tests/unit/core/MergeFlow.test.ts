@@ -677,6 +677,27 @@ describe('MergeFlow: delete the merged branch', () => {
   });
 });
 
+describe('MergeFlow: park changes and merge, then delete the branch the work was parked on', () => {
+  it('keeps the branch, because deleting it would strand the parked work, and the parked work comes back on that branch', async () => {
+    const f = await createMergeFixture();
+    f.branchWith('feature/x', [['x.md', 'x\n']]);
+    f.git('switch', 'feature/x');
+    f.write('wip.md', 'unfinished\n');
+    const ui = fakeMergeUi({ guard: ['park'], choose: choices({ deleteBranch: true, push: false }) });
+
+    const outcome = await startMerge(f, local('feature/x'), ui);
+
+    expect(outcome).toMatchObject({ status: 'merged', parkedFrom: 'feature/x', branchDelete: { status: 'skipped', reason: 'parkedHere' } });
+    expect(branches(f)).toContain('feature/x');
+    expect(stashCount(f)).toBe(1);
+
+    // "They come back when you switch to it" is true: the branch is still there.
+    f.git('switch', 'feature/x');
+    expect(await f.parked.restore(ID, 'feature/x')).toMatchObject({ status: 'restored' });
+    expect(read(f, 'wip.md')).toBe('unfinished\n');
+  });
+});
+
 describe('MergeFlow: a branch from the remote (what an approved review merges)', () => {
   /** The colleague pushes `feature-x`; I fetch it. I have no local branch of that name. */
   async function colleagueBranch(): Promise<MergeFixture> {
@@ -714,6 +735,24 @@ describe('MergeFlow: a branch from the remote (what an approved review merges)',
     expect(outcome).toMatchObject({ status: 'merged', style: 'squash', branchDelete: { status: 'skipped' } });
     expect(parentsOfHead(f)).toHaveLength(1);
     expect(f.git('log', '-1', '--format=%B')).toBe('The colleague work');
+    expect(remoteHeads(f)).toContain('feature-x');
+  });
+
+  it('keeps the branch on the remote, and says so, when its author pushed a late fix while the dialog was open (even after a squash)', async () => {
+    const f = await colleagueBranch();
+    const { sandbox, author } = f.collab;
+    const ui = fakeMergeUi({
+      choose: choices({ style: 'squash', message: 'The colleague work', deleteBranch: true }),
+      whileChoosing: () => {
+        commitFile(sandbox, author.dir, 'late.md', 'a late fix\n', 'Colleague adds a late fix');
+        sandbox.git(author.dir, 'push', 'origin', 'feature-x');
+      },
+    });
+
+    const outcome = await startMerge(f, remoteSource('feature-x'), ui);
+
+    expect(outcome).toMatchObject({ status: 'merged', style: 'squash', branchDelete: { status: 'skipped', reason: 'newerWork' } });
+    expect(read(f, 'late.md')).toBeNull();
     expect(remoteHeads(f)).toContain('feature-x');
   });
 

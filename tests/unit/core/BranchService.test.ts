@@ -6,6 +6,7 @@ import { InvalidBranchNameError } from '../../../src/core/services/branchName';
 import { BranchProtectedError, UnmergedBranchError, UnusableBranchNameError } from '../../../src/core/services/BranchService';
 import { addRemote, commit, currentBranch, localBranches, read, stashCount } from '../../helpers/branchHelpers';
 import { type ChangesFixture, createChangesFixture } from '../../helpers/changesFixture';
+import { commitFile, setIdentity } from '../../helpers/gitFixtures';
 
 async function setup(): Promise<ChangesFixture> {
   const f = await createChangesFixture();
@@ -463,19 +464,19 @@ describe('BranchService: delete (functional plan 7.4, technical plan 6)', () => 
       f.git('switch', 'main');
     }
 
-    expect((await f.branches.describeDelete(f.repo.id, 'drop-remote')).remoteBranch).toEqual({ remote: 'origin', name: 'drop-remote' });
+    expect((await f.branches.describeDelete(f.repo.id, 'drop-remote')).remoteBranch).toEqual({ remote: 'origin', name: 'drop-remote', notInDefault: 0 });
     const kept = await f.branches.delete(f.repo.id, 'keep-remote', { discardUnmerged: false, deleteRemote: false });
     const dropped = await f.branches.delete(f.repo.id, 'drop-remote', { discardUnmerged: false, deleteRemote: true });
 
-    expect(kept).toEqual({ remoteDeleted: false, remoteError: null });
-    expect(dropped).toEqual({ remoteDeleted: true, remoteError: null });
+    expect(kept).toEqual({ remoteDeleted: false, remoteError: null, remoteKept: null });
+    expect(dropped).toEqual({ remoteDeleted: true, remoteError: null, remoteKept: null });
     const heads = f.git('ls-remote', '--heads', 'origin');
     expect(heads).toContain('refs/heads/keep-remote');
     expect(heads).not.toContain('drop-remote');
     expect(localBranches(f)).toEqual(['main']);
   });
 
-  it('still deletes the local branch, and says so, when the remote cannot be reached', async () => {
+  it('still deletes the local branch, and keeps the shared copy and says so, when the remote cannot be reached', async () => {
     const f = await setup();
     const remote = addRemote(f);
     f.git('switch', '-c', 'orphan');
@@ -485,9 +486,46 @@ describe('BranchService: delete (functional plan 7.4, technical plan 6)', () => 
 
     const result = await f.branches.delete(f.repo.id, 'orphan', { discardUnmerged: false, deleteRemote: true });
 
-    expect(result.remoteDeleted).toBe(false);
-    expect(result.remoteError).not.toBeNull();
+    // The shared copy could not be looked at, so it is not deleted (and nothing is guessed about what is on it).
+    expect(result).toEqual({ remoteDeleted: false, remoteError: null, remoteKept: 'unreadable' });
     expect(localBranches(f)).toEqual(['main']);
+    renameSync(`${remote}-away`, remote);
+    expect(f.git('ls-remote', '--heads', 'origin')).toContain('refs/heads/orphan');
+  });
+
+  it('never deletes commits that only exist on the shared copy: they are counted, need the same confirmation, and nothing is deleted without it', async () => {
+    const f = await setup();
+    const remote = addRemote(f);
+    f.git('switch', '-c', 'shared');
+    commit(f, 's.md', 's');
+    f.git('push', '-u', 'origin', 'shared');
+    f.git('switch', 'main');
+    f.git('merge', '--no-ff', '--no-edit', 'shared');
+    // A colleague adds two commits to the shared copy. This computer has not fetched them.
+    const colleague = f.sandbox.path('colleague');
+    f.sandbox.git(f.sandbox.root, 'clone', remote, colleague);
+    setIdentity(f.sandbox, colleague, { name: 'Colleague', email: 'colleague@example.test' });
+    f.sandbox.git(colleague, 'switch', 'shared');
+    const late = [commitFile(f.sandbox, colleague, 'c1.md', '1', 'Colleague one'), commitFile(f.sandbox, colleague, 'c2.md', '2', 'Colleague two')];
+    f.sandbox.git(colleague, 'push', 'origin', 'shared');
+
+    // The plan tells what is on the shared copy, as the remote has it now (not as the last fetch left it).
+    expect(await f.branches.describeDelete(f.repo.id, 'shared')).toMatchObject({ notInDefault: 0, remoteBranch: { remote: 'origin', name: 'shared', notInDefault: 2 } });
+
+    const attempt = f.branches.delete(f.repo.id, 'shared', { discardUnmerged: false, deleteRemote: true });
+    await expect(attempt).rejects.toBeInstanceOf(UnmergedBranchError);
+    await expect(attempt).rejects.toMatchObject({ count: 0, sharedCount: 2 });
+    await expect(f.branches.deleteRemote(f.repo.id, 'origin', 'shared')).rejects.toMatchObject({ name: 'UnmergedBranchError', sharedCount: 2 });
+    expect(localBranches(f)).toContain('shared');
+    expect(f.git('ls-remote', '--heads', 'origin', 'refs/heads/shared')).toContain(late[1] as string);
+
+    // Without the shared copy the local branch can go as before: its own work is in main.
+    expect(await f.branches.delete(f.repo.id, 'shared', { discardUnmerged: false, deleteRemote: false })).toMatchObject({ remoteDeleted: false });
+    expect(f.git('ls-remote', '--heads', 'origin')).toContain('refs/heads/shared');
+
+    // With the confirmation the shared copy goes too.
+    expect(await f.branches.deleteRemote(f.repo.id, 'origin', 'shared', { discardUnmerged: true })).toMatchObject({ remoteDeleted: true });
+    expect(f.git('ls-remote', '--heads', 'origin')).not.toContain('shared');
   });
 
   it('tells the confirmation dialog about parked changes', async () => {

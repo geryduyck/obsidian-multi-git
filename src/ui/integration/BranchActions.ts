@@ -8,7 +8,7 @@ import type { BranchService } from '../../core/services/BranchService';
 import type { ChangesApi } from '../../core/services/ChangesService';
 import type { RestoreResult } from '../../core/services/ParkedChangesService';
 import type { SwitchFlow, SwitchOutcome, SwitchTarget, SwitchUi } from '../../core/services/SwitchFlow';
-import { describeBranchError } from '../branchErrors';
+import { describeBranchError, describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import { BranchColourModal } from '../modals/BranchColourModal';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import { CreateBranchModal } from '../modals/CreateBranchModal';
@@ -243,6 +243,13 @@ export class BranchActions implements BranchActionsApi {
       if (plan.notInDefault !== null && plan.notInDefault > 0) sentences.push(question.unmerged(plan.notInDefault, main));
       else if (plan.notInDefault === null) sentences.push(question.unmergedUnknown(main));
       if (plan.hasParked) sentences.push(question.parked);
+      // What the shared copy holds that main does not: deleting it there would lose that. Unknown: it is not offered for deletion.
+      const shared = plan.remoteBranch;
+      const sharedCount = shared?.notInDefault ?? null;
+      const sharedLoses = sharedCount !== null && sharedCount > 0;
+      const sharedUnreadable = shared !== null && sharedCount === null;
+      if (shared !== null && sharedLoses) sentences.push(question.sharedUnmerged(sharedCount, main, shared.remote));
+      if (shared !== null && sharedUnreadable) sentences.push(question.sharedUnreadable(shared.remote));
 
       const answer = await confirm({
         title: question.title(branch),
@@ -250,16 +257,19 @@ export class BranchActions implements BranchActionsApi {
         confirmLabel: question.confirm,
         cancelLabel: question.cancel,
         destructive: true,
-        rememberLabel: plan.remoteBranch ? question.remote(plan.remoteBranch.remote) : undefined,
+        rememberLabel: shared !== null && !sharedUnreadable ? question.remote(shared.remote) : undefined,
       });
       if (!answer.confirmed) return;
 
+      const alsoShared = answer.remember && shared !== null && !sharedUnreadable;
       const result = await branches.delete(repoId, branch, {
-        discardUnmerged: loses,
-        deleteRemote: answer.remember && plan.remoteBranch !== null,
+        // Ticking the shared copy while the dialog says it holds save points that are not in main is the consent to lose them.
+        discardUnmerged: loses || (alsoShared && sharedLoses),
+        deleteRemote: alsoShared,
       });
       const remote = plan.remoteBranch?.remote ?? this.deps.getRemoteName();
       if (result.remoteDeleted) notify(text.notices.deletedRemote(branch, remote));
+      else if (result.remoteKept !== null) notify(text.notices.deleteRemoteKept(branch, remote));
       else if (result.remoteError !== null) notify(text.notices.deleteRemoteFailed(branch, remote, result.remoteError));
       else notify(text.notices.deleted(branch));
     } catch (error) {
@@ -305,6 +315,8 @@ export class BranchActions implements BranchActionsApi {
     const { notify } = this.deps;
     if (restore.status === 'restored') notify(text.notices.restored(branch));
     else if (restore.status === 'conflict') notify(text.notices.restoreConflict(branch));
-    else if (restore.status === 'failed') notify(text.notices.restoreFailed(branch, restore.message));
+    else if (restore.status === 'failed') notify(text.notices.restoreFailed(branch, describeRestoreFailure(restore)));
+    const older = olderParkedNotice(branch, restore);
+    if (older !== null) notify(older);
   }
 }

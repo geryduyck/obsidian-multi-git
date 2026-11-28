@@ -63,7 +63,7 @@ async function createHarness(): Promise<Harness> {
       if (args[0] === 'rev-parse' || args[0] === 'symbolic-ref') {
         headReads.push(headReads.length + 1);
         const [oid = '', branch = ''] = answers.head.split('|');
-        return args[0] === 'rev-parse' ? (oid === '(initial)' ? '' : oid) : branch === '(detached)' ? '' : branch;
+        return args[0] === 'rev-parse' ? (oid === '(initial)' ? '' : oid) : branch === '(detached)' ? '' : `refs/heads/${branch}`;
       }
       return '';
     },

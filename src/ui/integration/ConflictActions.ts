@@ -8,6 +8,7 @@ import {
   NothingWaitingError,
 } from '../../core/services/ConflictService';
 import type { MergeOutcome } from '../../core/services/MergeFlow';
+import { describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import { describeMerge } from '../conflicts/mergeLabels';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import type { ConflictsApi } from '../sidebar/SidebarHost';
@@ -129,8 +130,10 @@ export class ConflictActions implements ConflictsApi {
     const restore = result.followUp?.restore;
     if (restore?.result.status === 'restored') notify(text.notices.finishedRestored(restore.branch));
     else if (restore?.result.status === 'conflict') notify(text.notices.finishedRestoreConflict(restore.branch));
-    else if (restore?.result.status === 'failed') notify(text.notices.finishedRestoreFailed(restore.branch, restore.result.message));
+    else if (restore?.result.status === 'failed') notify(text.notices.finishedRestoreFailed(restore.branch, describeRestoreFailure(restore.result)));
     else notify(text.notices.finished(result.sha));
+    const older = olderParkedNotice(restore?.branch ?? '', restore?.result);
+    if (older !== null) notify(older);
   }
 
   private reportCancel(repoId: string, result: CancelResult): void {
@@ -147,7 +150,9 @@ export class ConflictActions implements ConflictsApi {
     if (result.followUpError !== null) notify(text.notices.cancelledFollowUpFailed(result.followUpError));
     else if (restore?.result.status === 'restored') notify(text.notices.cancelledRestored(restore.branch));
     else if (restore?.result.status === 'conflict') notify(text.notices.cancelledRestoreConflict(restore.branch));
-    else if (restore?.result.status === 'failed') notify(STRINGS.branches.notices.restoreFailed(restore.branch, restore.result.message));
+    else if (restore?.result.status === 'failed') notify(STRINGS.branches.notices.restoreFailed(restore.branch, describeRestoreFailure(restore.result)));
     else notify(text.notices.cancelled);
+    const older = olderParkedNotice(restore?.branch ?? '', restore?.result);
+    if (older !== null) notify(older);
   }
 }

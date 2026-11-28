@@ -200,6 +200,12 @@ export const STRINGS = {
       deleteRemoteFailed: (branch: string, remote: string, detail: string): string => `Deleted ${branch} from this computer, but not from ${remote}. ${detail}`,
       deleteFailed: (branch: string, detail: string): string => `${branch} was merged, but it could not be deleted. ${detail}`,
       deleteKept: (branch: string): string => `${branch} was not deleted, because main has not reached the shared copy yet.`,
+      deleteKeptParked: (branch: string): string =>
+        `${branch} was not deleted, because it still holds your parked changes. Switch to ${branch} to bring them back, then delete it when you are done.`,
+      keptNewer: (branch: string, remote: string, deletedHere: boolean): string =>
+        `${deletedHere ? `Deleted ${branch} from this computer. ` : ''}${branch} has newer work on the shared copy (${remote}) that was not merged, so it was kept there. Look at that work first, then delete it from there if you still want to.`,
+      keptUnreadable: (branch: string, remote: string, deletedHere: boolean): string =>
+        `${deletedHere ? `Deleted ${branch} from this computer. ` : ''}The shared copy of ${branch} (${remote}) was kept, because Multi Git could not look at what is on it. Check your connection, then delete it from there if you still want to.`,
       upToDate: (branch: string, main: string): string => `${branch} is already part of ${main}. There is nothing to merge.`,
       nothingChanged: (branch: string, main: string): string => `Merging ${branch} changed nothing in ${main}, so no commit was made.`,
       onMain: (main: string): string => `You are on ${main}. Switch to the branch you want to merge first.`,
@@ -595,6 +601,15 @@ export const STRINGS = {
       restoreConflict: (branch: string): string =>
         `Your parked changes on ${branch} clash with the files on this branch. They are still parked, so nothing is lost. The clashing files show in the Changes tab.`,
       restoreFailed: (branch: string, detail: string): string => `Your parked changes on ${branch} could not be restored yet. They are still parked. ${detail}`,
+      restoreClash: (files: readonly string[]): string => {
+        const shown = files.slice(0, 5).join(', ');
+        const list = files.length > 5 ? `${shown} and ${files.length - 5} more` : shown;
+        return `${files.length === 1 ? 'This new file in your parked changes already exists here' : 'These new files in your parked changes already exist here'}: ${list}. Move or rename ${files.length === 1 ? 'it' : 'them'}, then switch to another branch and back to bring your changes back.`;
+      },
+      olderParked: (branch: string, count: number): string =>
+        count === 1
+          ? `You also have an earlier set of parked changes on ${branch}. It is still parked: commit the changes you have now, then switch to another branch and back to bring it back.`
+          : `You also have ${count} earlier sets of parked changes on ${branch}. They are still parked: commit the changes you have now, then switch to another branch and back to bring back the next one.`,
       created: (branch: string): string => `Created ${branch} and switched to it.`,
       renamed: (from: string, to: string, hasUpstream: boolean): string =>
         hasUpstream ? `Renamed ${from} to ${to}. The shared copy still has the old name.` : `Renamed ${from} to ${to}.`,
@@ -602,6 +617,8 @@ export const STRINGS = {
       deletedRemote: (branch: string, remote: string): string => `Deleted ${branch} from this computer and from ${remote}.`,
       deleteRemoteFailed: (branch: string, remote: string, detail: string): string =>
         `Deleted ${branch} from this computer, but not from ${remote}. ${detail}`,
+      deleteRemoteKept: (branch: string, remote: string): string =>
+        `Deleted ${branch} from this computer. The shared copy (${remote}) was kept, because Multi Git could not look at what is on it. Check your connection, then delete it from there if you still want to.`,
       switchFailed: (detail: string): string => `Could not switch branch. ${detail}`,
       createFailed: (detail: string): string => `Could not create the branch. ${detail}`,
       renameFailed: (detail: string): string => `Could not rename the branch. ${detail}`,
@@ -674,6 +691,12 @@ export const STRINGS = {
         : `This branch has ${count} save points that are not in ${main}. They will be lost.`,
     unmergedUnknown: (main: string): string => `Multi Git could not tell whether this branch has work that is not in ${main}. That work would be lost.`,
     parked: 'This branch has parked changes. They stay parked and are not deleted.',
+    sharedUnmerged: (count: number, main: string, remote: string): string =>
+      count === 1
+        ? `The shared copy (${remote}) has 1 save point that is not in ${main}. It would be lost if you also delete the branch from there.`
+        : `The shared copy (${remote}) has ${count} save points that are not in ${main}. They would be lost if you also delete the branch from there.`,
+    sharedUnreadable: (remote: string): string =>
+      `Multi Git could not look at the shared copy (${remote}), so it will stay there. Check your connection and try again if you want to delete it from there too.`,
     remote: (remote: string): string => `Also delete this branch from the shared copy (${remote})`,
     confirm: 'Delete branch',
     cancel: 'Cancel',
