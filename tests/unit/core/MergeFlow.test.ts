@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { EditedAfterResolvingError } from '../../../src/core/services/ConflictService';
 import type { MergeDefaults, MergeOutcome, MergeSource } from '../../../src/core/services/MergeFlow';
 import { commit, read, stashCount } from '../../helpers/branchHelpers';
 import { commitFile } from '../../helpers/gitFixtures';
@@ -483,6 +484,35 @@ describe('MergeFlow: a merge that stops on conflicts, then resumes', () => {
     expect(f.store.getMergeState(ID)).toBeNull();
     expect(f.store.getState(ID)?.mergeInProgress).toBe(false);
   });
+
+  it.each(['commit', 'squash'] as const)(
+    'F12 %s: cancelling after a settled file was edited again lists that file, and with the consent of the user takes the merge back, edits included',
+    async (style) => {
+      const f = await conflicting({ two: true });
+      const mainBefore = f.git('rev-parse', 'main');
+      const ui = fakeMergeUi({ choose: choices(style === 'squash' ? { style, message: 'Squashed' } : {}) });
+      await startMerge(f, local('feature/x'), ui);
+      await f.conflicts.resolveWhole(ID, 'notes.md', 'theirs');
+      // The settled file is changed once more (in the editor, or by a sync): git refuses to take the merge back while that stands.
+      writeFileSync(join(f.dir, 'notes.md'), 'one\nEDITED AGAIN\nthree\n');
+
+      expect(await f.conflicts.editedAfterResolving(ID)).toEqual(['notes.md']);
+      await expect(f.conflicts.cancel(ID)).rejects.toBeInstanceOf(EditedAfterResolvingError);
+      // Refused: nothing was changed, the merge still waits and the edit is still there.
+      expect(read(f, 'notes.md')).toBe('one\nEDITED AGAIN\nthree\n');
+      expect(f.store.getMergeState(ID)).not.toBeNull();
+
+      const result = await f.conflicts.cancel(ID, { discardEdits: true });
+
+      expect(mergeOutcomeOf(result)).toMatchObject({ status: 'cancelled', stage: 'conflict' });
+      expect(f.git('rev-parse', 'HEAD')).toBe(mainBefore);
+      expect(f.git('status', '--porcelain')).toBe('');
+      expect(read(f, 'notes.md')).toBe('one\nMAIN two\nthree\n');
+      expect(read(f, 'extra.md')).toBeNull();
+      expect(f.store.getMergeState(ID)).toBeNull();
+      expect(f.store.getState(ID)?.mergeInProgress).toBe(false);
+    },
+  );
 
   it('squash: when every file is settled in favour of main nothing is committed, the leftovers are cleaned and the flow says so', async () => {
     const f = await createMergeFixture();

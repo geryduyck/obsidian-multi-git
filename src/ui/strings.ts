@@ -7,6 +7,12 @@ export const STRINGS = {
   plugin: {
     name: 'Multi Git',
   },
+  /** Said by every flow that makes a commit (also a merge, a squash or a pull that merges) when git does not know who the user is. */
+  identity: {
+    problem:
+      'Git does not know who you are yet, so it cannot save this as a commit. Set your name (user.name) and your email address (user.email) in your git settings outside Obsidian, then try again.',
+    hint: 'For example, in a terminal: git config --global user.name "Your name" and git config --global user.email "you@example.com"',
+  },
   commands: {
     open: 'Open Multi Git',
     rescan: 'Rescan repositories',
@@ -132,7 +138,7 @@ export const STRINGS = {
   mergeGuard: {
     title: 'Commit or park your changes first',
     message: (count: number, from: string, to: string): string =>
-      `A merge into ${to} starts from a clean tree, but ${count === 1 ? '1 file has' : `${count} files have`} unfinished changes${from === '' ? '' : ` on ${from}`}. What should happen first?`,
+      `A merge into ${to} can only start when nothing is unfinished, but ${count === 1 ? '1 file has' : `${count} files have`} unfinished changes${from === '' ? '' : ` on ${from}`}. What should happen first?`,
     commitFirst: 'Commit first',
     commitFirstHint: 'Save these changes as a commit on the branch you are on. Then Multi Git merges.',
     park: 'Park changes and merge',
@@ -379,8 +385,8 @@ export const STRINGS = {
     listHint: 'Each row is a commit, a save point with a short description.',
     /** The spoken description of a row of the list. */
     rowLabel: (subject: string, author: string, when: string): string => `${subject}, by ${author}, ${when}`,
-    head: 'HEAD',
-    headHint: 'You are here: this is the commit you are on now.',
+    head: 'You are here',
+    headHint: 'You are here: this is the save point you are on now (git calls it HEAD).',
     localBranch: (name: string): string => `Branch ${name}`,
     remoteBranch: (name: string): string => `Branch ${name} on the shared copy`,
     tag: (name: string): string => `Tag ${name}`,
@@ -430,24 +436,24 @@ export const STRINGS = {
     layoutFlat: 'Show files as a list',
     layoutTree: 'Show files in folders',
     staged: 'Staged',
-    stagedHint: 'Changes selected to go into the next commit',
-    stagedEmpty: 'Nothing is staged. Use + on a file to add it to the next commit.',
+    stagedHint: 'Changes selected to go into the next save point',
+    stagedEmpty: 'Nothing is staged. Use + on a file to add it to the next save point.',
     unstaged: 'Changes',
-    unstagedHint: 'Files you changed since the last commit',
+    unstagedHint: 'Files you changed since the last save point',
     unstagedEmpty: 'No other changes.',
     stage: 'Stage',
-    stageHint: 'Add this file to the next commit',
+    stageHint: 'Add this file to the next save point',
     unstage: 'Unstage',
-    unstageHint: 'Take this file out of the next commit (your changes stay in the file)',
+    unstageHint: 'Take this file out of the next save point (your changes stay in the file)',
     discard: 'Discard changes',
     discardHint: 'Throw away your changes to this file',
     discardNewHint: 'Delete this new file',
     openFile: 'Open file',
     openFileHint: 'Open this file in Obsidian',
     stageAll: 'Stage all',
-    stageAllHint: 'Add every changed file to the next commit',
+    stageAllHint: 'Add every changed file to the next save point',
     unstageAll: 'Unstage all',
-    unstageAllHint: 'Take every file out of the next commit',
+    unstageAllHint: 'Take every file out of the next save point',
     discardAll: 'Discard all changes',
     discardAllHint: 'Throw away all your unstaged changes',
     action: (label: string, path: string): string => `${label}: ${path}`,
@@ -595,6 +601,12 @@ export const STRINGS = {
     },
     notices: {
       switched: (branch: string): string => `Switched to ${branch}.`,
+      caughtUp: (branch: string, count: number): string =>
+        `Your copy of ${branch} was ${count === 1 ? '1 save point' : `${count} save points`} behind the shared copy, so it was brought up to date. You are looking at the latest work.`,
+      copyBehind: (branch: string, count: number): string =>
+        `Your copy of ${branch} is ${count === 1 ? '1 save point' : `${count} save points`} behind the shared copy. Press Pull to see the latest.`,
+      copyDiverged: (branch: string): string =>
+        `Your copy of ${branch} has diverged from the shared copy: each has save points the other lacks. Nothing was changed. Press Pull to bring them together.`,
       parkedAndSwitched: (from: string, to: string): string => `Parked your changes on ${from} and switched to ${to}.`,
       parkedDetached: 'Your changes are parked. They stay in the stash list of git, because there was no branch to bring them back to.',
       restored: (branch: string): string => `Restored your parked changes on ${branch}`,
@@ -784,6 +796,20 @@ export const STRINGS = {
       parkedRestore: (branch: string | null): string => `Restoring your parked changes${branch === null ? '' : ` on ${branch}`}.`,
       external: (mine: string | null, theirs: string | null): string =>
         theirs === null ? 'A merge is waiting for your decisions.' : `Merging ${theirs} into ${mine ?? 'your branch'}.`,
+      otherOperation: 'Git is busy with something that was started outside Multi Git.',
+    },
+    /**
+     * Something other than a merge (a cherry-pick, a revert, a history rewrite, a stash applied in a terminal) stopped on conflicts. It is shown,
+     * but not settled here: git swaps what "mine" and "theirs" mean in some of these, so a choice could keep the wrong version.
+     */
+    outside: {
+      summary: (count: number): string =>
+        count === 0
+          ? 'Nothing is in conflict any more. Finish it where you started it (for example in a terminal).'
+          : `${count === 1 ? '1 file has' : `${count} files have`} a conflict. Finish or cancel it where you started it (for example in a terminal). Multi Git does not settle it, because it could keep the wrong version.`,
+      file: 'This file has a conflict.',
+      resolver:
+        'This conflict belongs to something that was started outside Multi Git, for example in a terminal. Finish or cancel it where you started it. Multi Git does not settle it, because it could keep the wrong version.',
     },
     needDecision: (count: number): string => (count === 1 ? '1 file needs your decision.' : `${count} files need your decision.`),
     allDecided: {
@@ -815,6 +841,8 @@ export const STRINGS = {
         title: 'Cancel the merge?',
         message: 'Undo the merge and return to how things were before. The decisions you made so far are lost.',
         bringsBackParked: ' The changes you had parked come back.',
+        edited: (files: readonly string[]): string =>
+          ` You changed ${files.length === 1 ? 'this file' : 'these files'} after resolving ${files.length === 1 ? 'it' : 'them'}; cancelling undoes ${files.length === 1 ? 'that change' : 'those changes'} too: ${files.join(', ')}.`,
         confirm: 'Cancel merge',
         keep: 'Keep merging',
       },
@@ -871,8 +899,12 @@ export const STRINGS = {
       cancelledRestoreLeft: (branch: string, count: number): string =>
         `Cancelled. Your parked changes stay parked on ${branch}. ${count === 1 ? '1 new file' : `${count} new files`} that came with them ${count === 1 ? 'was' : 'were'} removed again.`,
       cancelledFollowUpFailed: (detail: string): string => `The merge was cancelled, but a follow-up step failed. ${detail}`,
-      cancelFailed: (detail: string): string => `Could not cancel. ${detail}`,
+      cancelFailed: (detail: string): string =>
+        `Could not cancel the merge, and nothing was changed. Save and close the notes of this repository that you are editing, then try Cancel merge again. If it keeps failing, undo the merge in a terminal. Git said: ${detail}`,
       conflictsRemain: 'Some files still need a decision.',
+      outside: 'This was started outside Multi Git, so it has to be finished or cancelled there. Nothing was changed.',
+      editedAfterResolving: (files: readonly string[]): string =>
+        `You changed ${files.length === 1 ? 'a file' : 'files'} after resolving ${files.length === 1 ? 'it' : 'them'}: ${files.join(', ')}. Nothing was cancelled. Press Cancel merge again and confirm, or finish the merge instead.`,
       notWaiting: 'Nothing is waiting to be finished.',
       openNote: (name: string): string => `${name} has a conflict: you and someone else changed the same part.`,
       openNoteAction: 'Resolve with Multi Git',
@@ -946,6 +978,7 @@ export const STRINGS = {
       notices: {
         saved: (name: string): string => `${name} is resolved.`,
         failed: (detail: string): string => `Could not save the file. ${detail}`,
+        changed: 'This file changed while you were deciding, so nothing was saved. Multi Git read it again and kept your choices where the conflict is the same. Check your choices, then save again.',
       },
     },
   },

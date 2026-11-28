@@ -12,6 +12,7 @@ import type { ConfirmOptions, ConfirmResult } from '../../../src/ui/modals/Confi
 import { currentBranch, localBranches, read, stashCount } from '../../helpers/branchHelpers';
 import { type ChangesFixture, createChangesFixture } from '../../helpers/changesFixture';
 import { commitFile, setIdentity } from '../../helpers/gitFixtures';
+import { createSyncFixture } from '../../helpers/syncFixture';
 import { createStubApp, installObsidianDomHelpers, Modal, type Modal as StubModal,Notice } from '../../stubs/obsidian';
 
 /** Waits until `condition` is true: the services answer after git has finished. */
@@ -46,8 +47,8 @@ describe('Branches acceptance (functional plan 7)', () => {
     pending = null;
   });
 
-  async function setup(): Promise<{ f: ChangesFixture; actions: BranchActions }> {
-    const f = await createChangesFixture();
+  async function setup(existing?: ChangesFixture): Promise<{ f: ChangesFixture; actions: BranchActions }> {
+    const f = existing ?? (await createChangesFixture());
     await f.store.refreshSelected();
     pending = new PendingSwitch(f.store);
     const actions = new BranchActions({
@@ -347,6 +348,55 @@ describe('Branches acceptance (functional plan 7)', () => {
       expect(currentBranch(f)).toBe('colleague/work');
       expect(f.colours.colourOf(f.repo.id, 'colleague/work')).toBe(shown);
       expect(notices()).toEqual(['Switched to colleague/work.']);
+    });
+  });
+
+  describe('11.2 Check out to test, when a copy of the branch exists already', () => {
+    it('C2: says that a copy that was behind is up to date now, and that a diverged copy was left alone and needs a Pull', async () => {
+      const shared = await createSyncFixture();
+      const colleague = (path: string): void => {
+        const { sandbox, author } = shared.collab;
+        try {
+          sandbox.git(author.dir, 'switch', 'feature/x');
+        } catch {
+          sandbox.git(author.dir, 'switch', '-c', 'feature/x');
+        }
+        commitFile(sandbox, author.dir, path, 'work\n', `Add ${path}`);
+        sandbox.git(author.dir, 'push', '-u', 'origin', 'feature/x');
+      };
+      colleague('one.md');
+      shared.git('fetch', 'origin');
+      shared.git('switch', '--track', '-c', 'feature/x', 'origin/feature/x');
+      shared.git('switch', 'main');
+      const { f, actions } = await setup(shared);
+      const remote = { remote: 'origin', name: 'feature/x', sha: '', date: 0 };
+
+      colleague('two.md');
+      colleague('three.md');
+      shared.git('fetch', 'origin');
+      await actions.checkoutRemote(f.repo.id, remote);
+
+      expect(read(f, 'three.md')).toBe('work\n');
+      expect(notices()).toEqual([
+        'Switched to feature/x.',
+        'Your copy of feature/x was 2 save points behind the shared copy, so it was brought up to date. You are looking at the latest work.',
+      ]);
+
+      // My own work on the copy, and more work from the colleague: the two have diverged.
+      Notice.reset();
+      commitFile(f.sandbox, f.dir, 'mine.md', 'mine\n', 'My own work');
+      f.git('switch', 'main');
+      colleague('four.md');
+      shared.git('fetch', 'origin');
+      const mine = f.git('rev-parse', 'feature/x');
+      await actions.checkoutRemote(f.repo.id, remote);
+
+      expect(f.git('rev-parse', 'HEAD')).toBe(mine);
+      expect(read(f, 'four.md')).toBeNull();
+      expect(notices()).toEqual([
+        'Switched to feature/x.',
+        'Your copy of feature/x has diverged from the shared copy: each has save points the other lacks. Nothing was changed. Press Pull to bring them together.',
+      ]);
     });
   });
 

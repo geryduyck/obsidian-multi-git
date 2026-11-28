@@ -11,6 +11,7 @@ import { RepoStore, type RepoStoreEvents, type RepoStoreOptions } from '../../..
 import { hasRemote, type RepoInfo, type RepoState } from '../../../src/core/repo/types';
 import { sandboxRunnerConfig } from '../../helpers/fakeGit';
 import { commitFile, createSandbox, setIdentity } from '../../helpers/gitFixtures';
+import { ManualScheduler } from '../../helpers/manualTime';
 
 const GIT_OK: GitCheck = { ok: true, path: '/usr/bin/git', version: '2.50.0', error: null };
 
@@ -344,7 +345,8 @@ describe('RepoStore summaries', () => {
   });
 
   it('keeps the earlier summary and records the error kind when git fails', async () => {
-    const h = createHarness();
+    // A repository that git cannot work in any more also asks for a rescan: it must not use the timers of the window here.
+    const h = createHarness({ scheduler: new ManualScheduler() });
     await h.store.rescan();
     await h.store.loadSummary('a');
     h.runners.get('a')!.read = () => Promise.reject(new GitError('notARepo', 'fatal: not a git repository'));

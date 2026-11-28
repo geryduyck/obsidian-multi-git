@@ -10,6 +10,7 @@
  *   noRemote        the remote does not exist (or the address it points to has no repository)
  *   timeout         the command stopped answering and was cancelled
  *   network         the remote could not be reached (no internet, unknown host, connection refused)
+ *   identity        git does not know who the user is (`user.name` or `user.email` is not set), so it cannot make a commit
  *   gitMissing      the git program could not be started
  *   unknown         anything else: the raw stderr is the only explanation
  */
@@ -23,6 +24,7 @@ export type GitErrorKind =
   | 'noRemote'
   | 'timeout'
   | 'network'
+  | 'identity'
   | 'gitMissing'
   | 'unknown';
 
@@ -56,6 +58,8 @@ const KIND_PATTERNS: readonly (readonly [GitErrorKind, RegExp])[] = [
   ['gitMissing', /\bspawn .*\b(?:ENOENT|EACCES|EPERM)\b|\bgit: command not found\b|xcode-select: (?:note|error)|No developer tools were found/i],
   ['timeout', /block timeout reached|\btimed out\b|\bETIMEDOUT\b/i],
   ['notARepo', /not a git repository|Cannot use simple-git on a directory that does not exist/i],
+  // Any command that makes a commit (also a merge commit, a stash or a pull that merges) stops like this without `user.name` and `user.email`.
+  ['identity', /Please tell me who you are|(?:Author|Committer) identity unknown|unable to auto-detect email address|empty ident name/i],
   [
     'conflict',
     /CONFLICT \(|Automatic merge failed|Merge conflict in|unmerged files|You have not concluded your merge|Exiting because of an unresolved conflict|Exiting because of unfinished merge/i,

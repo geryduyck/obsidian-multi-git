@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { decodeUtf8, looksBinary } from '../conflicts/bytes';
@@ -118,6 +118,14 @@ export type CancelResult =
   | { kind: 'merge'; followUp: MergeFollowUp | null; followUpError: string | null }
   | { kind: 'parkedRestore'; branch: string; removed: string[] };
 
+export interface CancelOptions {
+  /**
+   * The user confirmed that files which were settled and then edited again lose those edits (`editedAfterResolving` lists them).
+   * Without it a cancel that would have to throw such edits away is refused with `EditedAfterResolvingError`.
+   */
+  discardEdits?: boolean;
+}
+
 /** The file is not (or no longer) in conflict. */
 export class NotConflictedError extends Error {
   constructor(readonly path: string) {
@@ -134,6 +142,34 @@ export class ConflictsRemainError extends Error {
   }
 }
 
+/**
+ * Git is in the middle of an operation that Multi Git did not start and does not run (a cherry-pick, a revert, a history rewrite or a
+ * stash applied in a terminal). Nothing is settled, finished or cancelled here: git swaps "ours" and "theirs" in some of these, so a
+ * choice could keep the wrong version. The tool that started the operation has to finish it.
+ */
+export class OutsideOperationError extends Error {
+  constructor() {
+    super('This was started outside Multi Git and has to be finished there.');
+    this.name = 'OutsideOperationError';
+  }
+}
+
+/** The file on disk is not the one the resolver loaded (it was edited or synced meanwhile). Nothing was written. */
+export class FileChangedError extends Error {
+  constructor(readonly path: string) {
+    super(`"${path}" changed while it was being resolved.`);
+    this.name = 'FileChangedError';
+  }
+}
+
+/** Settled files were edited again: git refuses to take the merge back until those edits are thrown away. Nothing was changed. */
+export class EditedAfterResolvingError extends Error {
+  constructor(readonly files: readonly string[]) {
+    super(`${files.length} file${files.length === 1 ? ' was' : 's were'} changed after being resolved.`);
+    this.name = 'EditedAfterResolvingError';
+  }
+}
+
 /** There is no merge (or restore) waiting to be finished or cancelled. */
 export class NothingWaitingError extends Error {
   constructor() {
@@ -147,6 +183,15 @@ const LITERAL = '--literal-pathspecs';
 
 /** How many conflicted files are looked at in one go when the list is made. */
 const DESCRIBE_AT_ONCE = 4;
+
+/** Paths per git call, so a long list cannot exceed the command line limit. */
+const PATHS_PER_CALL = 100;
+
+/**
+ * What git leaves in its folder while it is in the middle of an operation that Multi Git does not run: a cherry-pick, a revert, and
+ * the two folders of a history rewrite (also used by applying patches). Not a merge: that one has `MERGE_HEAD` and Multi Git settles it.
+ */
+const OUTSIDE_OPERATION_MARKERS = ['CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'] as const;
 
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
@@ -169,7 +214,8 @@ function errorText(error: unknown): string {
  *   cancel       a merge: `git merge --abort`; a squash merge: `git reset --merge` (git then forgets its squash message);
  *                parked changes: `git reset --merge` and remove the new files they brought, the parked changes stay parked
  *
- * "Mine" is git's `--ours` and "theirs" is `--theirs`, in a merge and in a stash restore alike.
+ * "Mine" is git's `--ours` and "theirs" is `--theirs`, in a merge and in a stash restore alike. In the other operations git can run
+ * (a cherry-pick, a revert, a history rewrite) that is not so, which is why none of them is settled here (`OutsideOperationError`).
  */
 export class ConflictService {
   /** Whether a conflicted file is text, remembered per repository and path while the file stays in conflict. */
@@ -246,9 +292,11 @@ export class ConflictService {
   }
 
   /**
-   * Works out where a merge comes from when nobody announced it (the store asks when it sees conflicts it does not know):
-   * a merge in progress is "external" and named after what `MERGE_HEAD` points to; conflicts without a merge are the restore of
-   * parked changes when the current branch has some, otherwise some other operation of git.
+   * Works out where a merge comes from when nobody announced it (the store asks when it sees conflicts it does not know, for example
+   * after Obsidian restarted or when something was started in a terminal). A merge in progress is "external" and named after what
+   * `MERGE_HEAD` points to. Conflicts without a merge are the restore of parked changes only when it is certain that the parked changes
+   * were applied (see `stashHolds`); anything else is an operation that was started outside Multi Git (`otherOperation`), which is only
+   * shown. Parked changes of the branch are never mistaken for the cause of a conflict they did not make: finishing a restore drops them.
    */
   async detect(repoId: string, status: RepoStatus): Promise<DetectedMerge | null> {
     const context = this.options.store.context(repoId);
@@ -256,22 +304,25 @@ export class ConflictService {
     const { runner } = context;
     const head = status.branch.head;
 
+    // A cherry-pick, a revert or a history rewrite comes first: it can leave `MERGE_HEAD` behind too, and still is not ours to settle.
+    if (await this.outsideOperation(runner, context.info)) return { context: 'otherOperation', mineLabel: head, theirsLabel: null };
     if (status.mergeInProgress) {
       return { context: 'external', mineLabel: head, theirsLabel: await this.mergeHeadName(context.info, runner) };
     }
-    // A squash merge leaves no MERGE_HEAD, but git keeps its squash message while the merge waits for its commit.
-    if (status.conflicted.length > 0 && head !== null) {
+    if (status.conflicted.length === 0) return null;
+
+    if (head !== null) {
+      // A squash merge leaves no MERGE_HEAD, but git keeps its squash message while the merge waits for its commit.
       const squash = await this.readSquashMessage(context.info, runner);
       if (squash !== null) return { context: 'merge', mineLabel: head, theirsLabel: null, squash: { message: squash } };
-    }
-    if (status.conflicted.length > 0 && head !== null) {
+
       const entry = (await this.options.parked.listWith(runner)).find((parked) => parked.branch === head);
-      if (entry) {
-        const files = status.conflicted.map((file) => file.path);
+      const files = status.conflicted.map((file) => file.path);
+      if (entry && (await this.stashHolds(runner, entry.sha, files))) {
         return { context: 'parkedRestore', mineLabel: head, theirsLabel: head, parkedRestore: { branch: head, sha: entry.sha, files } };
       }
     }
-    return { context: 'external', mineLabel: head, theirsLabel: null };
+    return { context: 'otherOperation', mineLabel: head, theirsLabel: null };
   }
 
   // -- settling a file -------------------------------------------------------------------------
@@ -282,6 +333,7 @@ export class ConflictService {
    */
   async resolveWhole(repoId: string, path: string, side: ConflictSide): Promise<void> {
     await this.run(repoId, this.options.labels.resolve, async ({ runner, repo }) => {
+      await this.refuseOutsideOperation(repoId, runner, repo);
       await this.options.beforeWorkingTreeChange?.(repo);
       const info = await this.fresh(runner, path);
       const keeper = info.keeper;
@@ -295,13 +347,24 @@ export class ConflictService {
     });
   }
 
-  /** Writes the text the user settled on (no conflict markers left) and marks the file as resolved. */
-  async saveResolved(repoId: string, path: string, text: string): Promise<void> {
+  /**
+   * Writes the text the user settled on (no conflict markers left) and marks the file as resolved. `loadedText` is the text the
+   * resolver read (`load`): when the file on disk is not exactly that any more (edited in an open note, changed by a sync) nothing is
+   * written and `FileChangedError` says so, because the text built from the old sections would replace those edits.
+   */
+  async saveResolved(repoId: string, path: string, text: string, options: { loadedText?: string } = {}): Promise<void> {
     await this.run(repoId, this.options.labels.resolve, async ({ runner, repo }) => {
+      await this.refuseOutsideOperation(repoId, runner, repo);
+      // The open notes are saved first, so an edit that is still in an editor counts as a change of the file below.
       await this.options.beforeWorkingTreeChange?.(repo);
       await this.fresh(runner, path);
       // The folder of the file must really be inside the repository (links are followed): the vault write is not checked by git.
-      await resolveInsideRepo(repo.absPath, path);
+      const target = await resolveInsideRepo(repo.absPath, path);
+      if (options.loadedText !== undefined) {
+        const bytes = await readFile(target).catch(() => null);
+        const current = bytes === null || looksBinary(bytes) ? null : decodeUtf8(bytes);
+        if (current !== options.loadedText) throw new FileChangedError(path);
+      }
       await this.options.writeText(repo, path, text);
       await runner.raw([LITERAL, 'add', '--', path]);
     });
@@ -339,6 +402,7 @@ export class ConflictService {
     if (merge?.squash) return this.finishSquash(repoId, merge, merge.squash.message, options.message);
 
     const sha = await this.run(repoId, this.options.labels.finish, async ({ runner, repo }) => {
+      await this.refuseOutsideOperation(repoId, runner, repo);
       await this.options.beforeWorkingTreeChange?.(repo);
       const status = await new StatusService(runner).read();
       if (status.conflicted.length > 0) throw new ConflictsRemainError(status.conflicted.map((file) => file.path));
@@ -362,10 +426,22 @@ export class ConflictService {
   }
 
   /**
-   * Takes back what waits for the user. A merge or pull is undone: the repository goes back to how it was before. Restored
-   * parked changes are taken away again (the branch goes back to its committed state) and stay parked.
+   * The files that were settled by the merge (or merged by git without a conflict) and edited again since. Git refuses to take the
+   * merge back while such edits exist ("not uptodate"), so the confirmation of "Cancel merge" lists them: cancelling undoes them too.
+   * The open notes are saved first, so an edit that is still in an editor is counted.
    */
-  async cancel(repoId: string): Promise<CancelResult> {
+  async editedAfterResolving(repoId: string): Promise<string[]> {
+    const { runner, info } = this.requireContext(repoId);
+    await this.options.beforeWorkingTreeChange?.(info);
+    return this.editedStagedFiles(runner);
+  }
+
+  /**
+   * Takes back what waits for the user. A merge or pull is undone: the repository goes back to how it was before. Restored
+   * parked changes are taken away again (the branch goes back to its committed state) and stay parked. Settled files that were edited
+   * again are only thrown back to their settled state with `discardEdits`, otherwise `EditedAfterResolvingError` lists them.
+   */
+  async cancel(repoId: string, options: CancelOptions = {}): Promise<CancelResult> {
     const { store } = this.options;
     const state = store.getState(repoId);
     const restore = state?.parkedRestore ?? null;
@@ -383,7 +459,9 @@ export class ConflictService {
 
     if (merge?.squash) {
       await this.run(repoId, this.options.labels.cancel, async ({ runner, repo }) => {
+        await this.refuseOutsideOperation(repoId, runner, repo);
         await this.options.beforeWorkingTreeChange?.(repo);
+        await this.makeRoomForAbort(runner, options);
         // The tree was clean before the squash started, so this brings it back; git forgets its squash message on the way.
         await runner.raw(['reset', '--merge']);
       });
@@ -392,8 +470,10 @@ export class ConflictService {
     }
 
     await this.run(repoId, this.options.labels.cancel, async ({ runner, repo }) => {
+      await this.refuseOutsideOperation(repoId, runner, repo);
       await this.options.beforeWorkingTreeChange?.(repo);
       if (!(await new StatusService(runner).read()).mergeInProgress) throw new NothingWaitingError();
+      await this.makeRoomForAbort(runner, options);
       await runner.raw(['merge', '--abort']);
     });
     store.clearMergeState(repoId);
@@ -401,6 +481,60 @@ export class ConflictService {
   }
 
   // -- internals -------------------------------------------------------------------------------
+
+  /** True when git is in the middle of an operation that Multi Git does not run (see `OUTSIDE_OPERATION_MARKERS`). */
+  private async outsideOperation(runner: GitCommandRunner, repo: RepoInfo): Promise<boolean> {
+    const gitDir = await readGitDir(runner, repo.absPath);
+    if (gitDir === null) return false;
+    for (const marker of OUTSIDE_OPERATION_MARKERS) {
+      try {
+        await stat(join(gitDir, marker));
+        return true;
+      } catch {
+        // Not there: the next one.
+      }
+    }
+    return false;
+  }
+
+  /** Stops anything that would settle, finish or cancel an operation that was started outside Multi Git. */
+  private async refuseOutsideOperation(repoId: string, runner: GitCommandRunner, repo: RepoInfo): Promise<void> {
+    if (this.options.store.getMergeState(repoId)?.context === 'otherOperation' || (await this.outsideOperation(runner, repo))) throw new OutsideOperationError();
+  }
+
+  /**
+   * True when every one of `paths` is a file that the parked changes `sha` hold (changed, added or deleted by them). Parked changes only
+   * count as the cause of a conflict when they could have made all of it: a conflict in a file they never touched comes from something
+   * else. Answers false when git cannot say, so a doubtful case is never taken for a restore.
+   */
+  private async stashHolds(runner: GitCommandRunner, sha: string, paths: readonly string[]): Promise<boolean> {
+    const changed = (await this.quiet(runner, ['diff', '--name-only', '-z', `${sha}^1`, sha], false)).split('\0').filter(Boolean);
+    const held = new Set([...changed, ...(await stashUntrackedFiles(runner, sha))]);
+    return paths.length > 0 && paths.every((path) => held.has(path));
+  }
+
+  /** The files of the merge that were edited again since git staged them: the ones that make `merge --abort` and `reset --merge` stop. */
+  private async editedStagedFiles(runner: GitCommandRunner): Promise<string[]> {
+    const names = async (args: readonly string[]): Promise<string[]> => (await this.quiet(runner, args, false)).split('\0').filter(Boolean);
+    const [edited, staged, status] = await Promise.all([names(['diff', '--name-only', '-z']), names(['diff', '--cached', '--name-only', '-z']), new StatusService(runner).read()]);
+    const inIndex = new Set(staged);
+    // A file that still is in conflict is not "settled": taking the merge back handles it.
+    const unsettled = new Set(status.conflicted.map((file) => file.path));
+    return edited.filter((path) => inIndex.has(path) && !unsettled.has(path));
+  }
+
+  /**
+   * Git will not take a merge back while a file it staged has other edits in the working copy. With the user's consent those edits are
+   * thrown away first (the files go back to what the merge staged), without it nothing is touched.
+   */
+  private async makeRoomForAbort(runner: GitCommandRunner, options: CancelOptions): Promise<void> {
+    const edited = await this.editedStagedFiles(runner);
+    if (edited.length === 0) return;
+    if (options.discardEdits !== true) throw new EditedAfterResolvingError(edited);
+    for (let start = 0; start < edited.length; start += PATHS_PER_CALL) {
+      await runner.raw([LITERAL, 'restore', '--worktree', '--', ...edited.slice(start, start + PATHS_PER_CALL)]);
+    }
+  }
 
   /**
    * Finishes a squash merge: the result is staged already (every file was settled one by one), so one commit with the message the
@@ -411,6 +545,7 @@ export class ConflictService {
     const message = typed !== '' ? typed : prepared.trim() !== '' ? prepared.trim() : `Merge ${merge.theirsLabel ?? 'branch'}`;
 
     const sha = await this.run(repoId, this.options.labels.finish, async ({ runner, repo }) => {
+      await this.refuseOutsideOperation(repoId, runner, repo);
       await this.options.beforeWorkingTreeChange?.(repo);
       const status = await new StatusService(runner).read();
       if (status.conflicted.length > 0) throw new ConflictsRemainError(status.conflicted.map((file) => file.path));

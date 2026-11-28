@@ -4,8 +4,8 @@ import { SIDE_TABLE } from '../../../src/core/conflicts/mergeContext';
 import { describeMerge } from '../../../src/ui/conflicts/mergeLabels';
 
 describe('describeMerge: the words for each context, generated from the label table (technical plan 3.5)', () => {
-  it('has one row per context in the table: pull, merge, restore of parked changes, external', () => {
-    expect(Object.keys(SIDE_TABLE).sort()).toEqual(['external', 'merge', 'parkedRestore', 'pull']);
+  it('has one row per context in the table: pull, merge, restore of parked changes, external, and an operation started outside Multi Git', () => {
+    expect(Object.keys(SIDE_TABLE).sort()).toEqual(['external', 'merge', 'otherOperation', 'parkedRestore', 'pull']);
     expect(SIDE_TABLE.pull).toEqual({ mine: 'currentBranch', theirs: 'upstreamBranch' });
     expect(SIDE_TABLE.merge).toEqual({ mine: 'mainBranch', theirs: 'mergedBranch' });
     expect(SIDE_TABLE.parkedRestore).toEqual({ mine: 'branchAsCommitted', theirs: 'parkedChanges' });

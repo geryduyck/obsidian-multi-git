@@ -3,7 +3,7 @@ import type { WorkspaceLeaf } from 'obsidian';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { parseConflicts } from '../../../src/core/conflicts/parseConflicts';
-import { type ConflictFileData, type ConflictFileInfo, NotConflictedError } from '../../../src/core/services/ConflictService';
+import { type ConflictFileData, type ConflictFileInfo, FileChangedError, NotConflictedError } from '../../../src/core/services/ConflictService';
 import { ConflictResolverView, parseResolverRequest,type ResolverHost } from '../../../src/ui/views/ConflictResolverView';
 import { createFakeStore, fakeRepo, type FakeStore, statusOutput } from '../../helpers/fakeStore';
 import { createStubApp, installObsidianDomHelpers, type ItemView as StubItemView, WorkspaceLeaf as StubLeaf } from '../../stubs/obsidian';
@@ -299,6 +299,45 @@ describe('ConflictResolverView (functional plan 10.2, 10.3, technical plan 4.3)'
       expect(notices).toEqual(['Could not save the file. The disk is full']);
       expect(progress(root)).toBe('3 of 3 sections decided');
       expect(available(saveButton(root))).toBe(true);
+    });
+
+    it('F11: when the file changed while the user was deciding, nothing is overwritten: the file is read again, decisions of unchanged sections stay, and the user is told to check', async () => {
+      const root = await open();
+      buttonIn(cards(root)[0] as HTMLElement, 'Keep mine').click();
+      buttonIn(cards(root)[1] as HTMLElement, 'Use theirs').click();
+      buttonIn(cards(root)[2] as HTMLElement, 'Keep both').click();
+      // The note was edited elsewhere meanwhile: the save is refused, and its third conflict reads differently now.
+      let received: { loadedText?: string } | undefined;
+      const failing = view as unknown as { host: ResolverHost };
+      failing.host.conflicts.saveResolved = (_id, _path, _text, options) => {
+        received = options;
+        return Promise.reject(new FileChangedError('notes/plan.md'));
+      };
+      data = sectionsData('notes/plan.md', THREE.replace('third mine', 'third mine, edited elsewhere'));
+
+      saveButton(root).click();
+      await settle();
+
+      // The save was told which text the cards were made from, so the service can compare it with the file.
+      expect(received?.loadedText).toBe(THREE);
+      const message = 'This file changed while you were deciding, so nothing was saved. Multi Git read it again and kept your choices where the conflict is the same. Check your choices, then save again.';
+      expect(notices).toEqual([message]);
+      expect(root.querySelector('.mgit-resolver__changed')?.textContent).toBe(message);
+      expect(saved).toEqual([]);
+      expect(progress(root)).toBe('2 of 3 sections decided');
+      expect(cards(root).map((card) => card.querySelector('.mgit-conflict-card__status')?.textContent)).toEqual(['Keeping mine', 'Using theirs', 'Not decided yet']);
+      expect(available(saveButton(root))).toBe(false);
+    });
+
+    it('does not offer choices for something that was started outside Multi Git, also when the resolver was open before that was known', async () => {
+      const root = await open();
+      expect(cards(root)).toHaveLength(3);
+
+      fake.store.setMergeContext('project', { context: 'otherOperation' });
+
+      expect(cards(root)).toHaveLength(0);
+      expect(root.querySelector('.mgit-resolver__message')?.textContent).toContain('started outside Multi Git');
+      expect(root.querySelector('button')).toBeNull();
     });
 
     it('a file without sections can simply be marked resolved', async () => {

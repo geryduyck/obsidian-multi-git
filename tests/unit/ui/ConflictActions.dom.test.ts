@@ -16,6 +16,8 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
   let merges: string[];
   let finishResult: FinishResult | Error;
   let cancelResult: CancelResult | Error;
+  let edited: string[];
+  let cancelOptions: ({ discardEdits?: boolean } | undefined)[];
   let actions: ConflictActions;
 
   beforeEach(async () => {
@@ -30,8 +32,11 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
     merges = [];
     finishResult = { kind: 'merge', sha: 'abc1234', followUp: null, followUpError: null };
     cancelResult = { kind: 'merge', followUp: null, followUpError: null };
-    const conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel'> = {
+    edited = [];
+    cancelOptions = [];
+    const conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel' | 'editedAfterResolving'> = {
       list: () => Promise.resolve([]),
+      editedAfterResolving: () => Promise.resolve(edited),
       resolveWhole: (id, path, side) => {
         calls.push(`${side}:${id}:${path}`);
         return side === 'theirs' && path === 'broken.md' ? Promise.reject(new Error('git said no\nmore detail')) : Promise.resolve();
@@ -41,8 +46,9 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
         calls.push(`finish:${id}:${options?.message ?? ''}`);
         return finishResult instanceof Error ? Promise.reject(finishResult) : Promise.resolve(finishResult);
       },
-      cancel: (id) => {
+      cancel: (id, options) => {
         calls.push(`cancel:${id}`);
+        cancelOptions.push(options);
         return cancelResult instanceof Error ? Promise.reject(cancelResult) : Promise.resolve(cancelResult);
       },
     };
@@ -174,11 +180,31 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
     expect(confirmations[1]?.message).toContain('The changes you had parked come back.');
   });
 
-  it('tells the user when the cancel itself failed', async () => {
+  it('F12: the confirmation lists the files that were edited after they were resolved, says that cancelling undoes those edits, and cancels with that consent', async () => {
+    fake.store.setMergeContext('project', { context: 'merge', theirsLabel: 'feature/intro' });
+    edited = ['notes/a.md', 'b.md'];
+
+    await actions.cancel('project');
+
+    expect(confirmations[0]?.message).toContain('You changed these files after resolving them; cancelling undoes those changes too: notes/a.md, b.md.');
+    expect(cancelOptions).toEqual([{ discardEdits: true }]);
+
+    // Nothing was edited: the plain question, and no consent to throw anything away.
+    edited = [];
+    await actions.cancel('project');
+    expect(confirmations[1]?.message).not.toContain('You changed');
+    expect(cancelOptions[1]).toEqual({ discardEdits: false });
+  });
+
+  it('F12: when the cancel still fails, the user is told in plain words that nothing changed and what to do next', async () => {
     cancelResult = new Error('Entry not uptodate\nmore');
 
     expect(await actions.cancel('project')).toBe(false);
 
-    expect(notices).toEqual(['Could not cancel. Entry not uptodate']);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('Could not cancel the merge, and nothing was changed.');
+    expect(notices[0]).toContain('try Cancel merge again');
+    expect(notices[0]).toContain('undo the merge in a terminal');
+    expect(notices[0]).toContain('Git said: Entry not uptodate');
   });
 });

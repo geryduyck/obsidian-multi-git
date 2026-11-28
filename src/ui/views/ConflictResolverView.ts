@@ -1,8 +1,17 @@
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 
 import { ICON_RESOLVER, VIEW_TYPE_RESOLVER } from '../../constants';
+import type { CarriedDecision } from '../../core/conflicts/ResolutionModel';
 import type { RepoStore } from '../../core/repo/RepoStore';
-import { type ConflictFileData, type ConflictService, type ConflictSide, type ConflictVersions, NotConflictedError } from '../../core/services/ConflictService';
+import {
+  type ConflictFileData,
+  type ConflictService,
+  type ConflictSide,
+  type ConflictVersions,
+  FileChangedError,
+  NotConflictedError,
+  OutsideOperationError,
+} from '../../core/services/ConflictService';
 import { describeMerge, type MergeLabels } from '../conflicts/mergeLabels';
 import { splitPath } from '../sidebar/changeTree';
 import { STRINGS } from '../strings';
@@ -55,6 +64,10 @@ export class ConflictResolverView extends ItemView {
   private buttons: { mine: HTMLButtonElement; theirs: HTMLButtonElement; save: HTMLButtonElement } | null = null;
   private busy = false;
   private done = false;
+  /** The text of the file as it was read: saving checks that the file still is that text (a changed file is never overwritten). */
+  private loadedText: string | null = null;
+  /** Set when the file changed while the user was deciding: the decisions to keep and a note for the next drawing. */
+  private carried: { decisions: readonly CarriedDecision[] } | null = null;
   private readonly unsubscribe: (() => void)[] = [];
 
   constructor(
@@ -101,6 +114,10 @@ export class ConflictResolverView extends ItemView {
       store.on('reposChanged', () => {
         if (!this.sections && !this.whole && !this.done) void this.reload();
       }),
+      // Something that was started outside Multi Git is recognised a moment after the conflicts show up: choices are not offered for it.
+      store.on('mergeStateChanged', (id) => {
+        if (id === this.request?.repoId && this.isOutside(id) && (this.sections || this.whole)) this.showMessage(STRINGS.conflicts.outside.resolver);
+      }),
     );
     this.showMessage(text.invalid);
     return Promise.resolve();
@@ -129,6 +146,13 @@ export class ConflictResolverView extends ItemView {
       this.showMessage(store.phase === 'idle' || store.scanning ? text.loading : text.repoMissing);
       return;
     }
+    if (this.isOutside(request.repoId)) {
+      this.showMessage(STRINGS.conflicts.outside.resolver);
+      return;
+    }
+    // Decisions to keep from the reading before (the file changed): used by this drawing only.
+    const carried = this.carried;
+    this.carried = null;
 
     let data: ConflictFileData;
     let versions: ConflictVersions = { mine: null, theirs: null };
@@ -145,13 +169,18 @@ export class ConflictResolverView extends ItemView {
     if (ticket !== this.loadCounter) return;
 
     const labels = describeMerge(store.getMergeState(request.repoId), store.getState(request.repoId)?.status?.branch.head ?? null);
-    this.show(request, data, versions, labels);
+    this.show(request, data, versions, labels, carried);
+  }
+
+  private isOutside(repoId: string): boolean {
+    return this.host.store.getMergeState(repoId)?.context === 'otherOperation';
   }
 
   // -- drawing ---------------------------------------------------------------------------------
 
   private clearBody(): void {
     this.busy = false;
+    this.loadedText = null;
     this.sections = null;
     this.whole?.destroy();
     this.whole = null;
@@ -176,17 +205,20 @@ export class ConflictResolverView extends ItemView {
     return header;
   }
 
-  private show(request: ResolverRequest, data: ConflictFileData, versions: ConflictVersions, labels: MergeLabels): void {
+  private show(request: ResolverRequest, data: ConflictFileData, versions: ConflictVersions, labels: MergeLabels, carried: { decisions: readonly CarriedDecision[] } | null): void {
     this.clearBody();
     const root = this.contentEl.createDiv({ cls: 'mgit-resolver' });
     const header = this.drawHeader(root, request, labels);
+    if (carried) root.createDiv({ cls: 'mgit-resolver__changed', text: text.notices.changed, attr: { role: 'status' } });
     const body = root.createDiv({ cls: 'mgit-resolver__body' });
 
     if (data.mode === 'sections') {
+      this.loadedText = data.text;
       this.drawToolbar(header, data);
       this.sections = new ResolverSections(body, {
         segments: data.segments,
         labels,
+        ...(carried ? { inherit: carried.decisions } : {}),
         onChange: () => {
           this.updateToolbar();
         },
@@ -283,11 +315,18 @@ export class ConflictResolverView extends ItemView {
     if (!request || !sections || !sections.model.complete || this.busy) return;
     this.setBusy(true);
     try {
-      await this.host.conflicts.saveResolved(request.repoId, request.path, sections.model.build());
+      await this.host.conflicts.saveResolved(request.repoId, request.path, sections.model.build(), this.loadedText === null ? {} : { loadedText: this.loadedText });
       this.host.notify(text.notices.saved(splitPath(request.path).name));
       this.showDone();
     } catch (error) {
-      this.host.notify(text.notices.failed(firstLine(error)));
+      if (error instanceof FileChangedError) {
+        // The file is not the one the cards were made from: nothing was written. Read it again and keep what still applies.
+        this.carried = { decisions: sections.model.snapshot() };
+        await this.reload();
+        this.host.notify(text.notices.changed);
+        return;
+      }
+      this.host.notify(text.notices.failed(error instanceof OutsideOperationError ? STRINGS.conflicts.notices.outside : firstLine(error)));
       this.setBusy(false);
     }
   }
@@ -301,7 +340,7 @@ export class ConflictResolverView extends ItemView {
       this.host.notify(text.notices.saved(splitPath(request.path).name));
       this.showDone();
     } catch (error) {
-      this.host.notify(text.notices.failed(firstLine(error)));
+      this.host.notify(text.notices.failed(error instanceof OutsideOperationError ? STRINGS.conflicts.notices.outside : firstLine(error)));
       this.setBusy(false);
     }
   }

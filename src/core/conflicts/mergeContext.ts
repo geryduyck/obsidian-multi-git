@@ -8,8 +8,11 @@ import type { RestoreResult } from '../services/ParkedChangesService';
  *   merge          a branch is merged into the main branch (also an approved review)
  *   parkedRestore  parked changes came back onto their branch and clash with it
  *   external       a merge that was started outside Multi Git (a terminal, another tool)
+ *   otherOperation git is in the middle of something else that was started outside Multi Git (a cherry-pick, a revert, a history
+ *                  rewrite, a stash applied in a terminal). Its conflicts are shown, but only the tool that started it can settle them:
+ *                  in some of these operations git swaps what "ours" and "theirs" mean, so a choice made here could keep the wrong side
  */
-export type MergeContext = 'pull' | 'merge' | 'parkedRestore' | 'external';
+export type MergeContext = 'pull' | 'merge' | 'parkedRestore' | 'external' | 'otherOperation';
 
 /** What one side of a conflict is, in words the user interface turns into text. */
 export type SideKind =
@@ -30,6 +33,8 @@ export const SIDE_TABLE: Readonly<Record<MergeContext, { mine: SideKind; theirs:
   merge: { mine: 'mainBranch', theirs: 'mergedBranch' },
   parkedRestore: { mine: 'branchAsCommitted', theirs: 'parkedChanges' },
   external: { mine: 'currentBranch', theirs: 'namedBranch' },
+  // Never shown: no choice between the sides is offered for an operation that was started elsewhere.
+  otherOperation: { mine: 'currentBranch', theirs: 'namedBranch' },
 };
 
 /** What a flow can ask for after a merge ended: a report the user interface turns into a notice. */

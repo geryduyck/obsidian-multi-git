@@ -52,6 +52,11 @@ const TABLE: readonly (readonly [string, GitErrorKind, string])[] = [
   ],
   ['error: Your local changes to the following files would be overwritten by checkout:\n\ta.md', 'dirtyTree', 'switch over local changes'],
   ['error: The following untracked working tree files would be overwritten by checkout:\n\ta.md\nPlease move or remove them before you switch branches.', 'dirtyTree', 'untracked file in the way'],
+  // identity
+  ['Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  git config --global user.email "you@example.com"\n  git config --global user.name "Your Name"\n\nfatal: unable to auto-detect email address (got \'me@host.(none)\')', 'identity', 'commit without a name'],
+  ['Committer identity unknown\n\n*** Please tell me who you are.\n\nfatal: empty ident name (for <>) not allowed', 'identity', 'merge commit or stash without an identity'],
+  ["fatal: unable to auto-detect email address (got 'me@host.(none)')", 'identity', 'only the last line'],
+  ['fatal: empty ident name (for <me@example.test>) not allowed', 'identity', 'empty name'],
   // notARepo
   ['fatal: not a git repository (or any of the parent directories): .git', 'notARepo', 'plain folder'],
   ['Cannot use simple-git on a directory that does not exist', 'notARepo', 'folder is gone'],

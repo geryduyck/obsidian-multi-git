@@ -484,7 +484,7 @@ describe('HistoryPanel (functional plan 12)', () => {
       expect(chips('Second commit')).toEqual([]);
     });
 
-    it('shows a detached HEAD as a HEAD chip, and folds more than three chips into "+n"', async () => {
+    it('shows a detached HEAD as a "You are here" chip, and folds more than three chips into "+n"', async () => {
       const commits = [
         fakeCommit(3, [2], { refs: { head: true, headBranch: null, local: ['a', 'b'], tags: ['v1', 'v2'] } }),
         fakeCommit(2, [1], {}),
@@ -494,7 +494,7 @@ describe('HistoryPanel (functional plan 12)', () => {
 
       const chips = Array.from(rows()[0]?.querySelectorAll<HTMLElement>('.mgit-ref') ?? []);
 
-      expect(chips.map((chip) => chip.textContent)).toEqual(['HEAD', 'a', 'b', '+2']);
+      expect(chips.map((chip) => chip.textContent)).toEqual(['You are here', 'a', 'b', '+2']);
       expect(chips[0]?.classList.contains('mgit-ref--head')).toBe(true);
       expect(chips[3]?.getAttribute('title')).toBe('v1, v2');
     });

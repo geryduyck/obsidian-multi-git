@@ -82,6 +82,22 @@ describe('ConflictBanner (functional plan 10.1)', () => {
     expect(container.querySelector('.mgit-conflict-banner__message')?.hasAttribute('hidden')).toBe(true);
   });
 
+  it('F13: something that was started outside Multi Git (where "mine" and "theirs" can swap) lists its files with a note, and offers no choice, Finish or Cancel', async () => {
+    await show(['notes/a.md', 'b.md'], { context: 'otherOperation' });
+
+    expect(text('.mgit-conflict-banner__title')).toBe('Git is busy with something that was started outside Multi Git.');
+    expect(text('.mgit-conflict-banner__summary')).toBe(
+      '2 files have a conflict. Finish or cancel it where you started it (for example in a terminal). Multi Git does not settle it, because it could keep the wrong version.',
+    );
+    expect(rows()).toHaveLength(2);
+    expect(text('.mgit-conflict-file__note')).toBe('This file has a conflict.');
+    // No way to choose a version, to open the resolver, to finish or to cancel.
+    expect(container.querySelectorAll('.mgit-conflict-file button')).toHaveLength(0);
+    expect(container.querySelector<HTMLElement>('.mgit-conflict-banner__actions')?.hidden).toBe(true);
+    expect(container.querySelector<HTMLElement>('.mgit-conflict-banner__progress-text')?.hidden).toBe(true);
+    expect(container.querySelector<HTMLElement>('.mgit-conflict-banner__message')?.hidden).toBe(true);
+  });
+
   it('lists the files with "Keep mine", "Use theirs" and "Decide per section", and tooltips that spell the sides out', async () => {
     await show(['notes/a.md', 'b.md']);
 

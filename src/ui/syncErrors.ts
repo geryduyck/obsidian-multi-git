@@ -1,5 +1,6 @@
 import { gitErrorDetails,type GitErrorKind } from '../core/services/errorKind';
 import { SyncBlockedError } from '../core/services/SyncService';
+import { identityMessage } from './branchErrors';
 import type { ErrorDetails } from './modals/ErrorDetailsModal';
 import { STRINGS } from './strings';
 
@@ -57,6 +58,9 @@ function messageFor(kind: GitErrorKind, remote: string): string {
   switch (kind) {
     case 'noRemote':
       return text.noRemote(remote);
+    case 'identity':
+      // The pull merged and the merge commit needs a name and an email address.
+      return identityMessage();
     case 'auth':
     case 'nonFastForward':
     case 'noUpstream':

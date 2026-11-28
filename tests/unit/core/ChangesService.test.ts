@@ -270,6 +270,21 @@ describe('ChangesService: commit', () => {
     expect(f.git('rev-parse', 'HEAD')).toBe(head);
     expect(f.git('diff', '--cached', '--name-only')).toBe('a.md');
   });
+
+  it('F16: a commit without a git identity fails with the kind "identity", from the real message of git, and creates no commit', async () => {
+    const f = await createChangesFixture();
+    // No name and no email, and git may not guess them: the same situation as a new computer.
+    f.git('config', '--unset', 'user.name');
+    f.git('config', '--unset', 'user.email');
+    f.git('config', 'user.useConfigOnly', 'true');
+    f.write('a.md', 'a');
+    f.git('add', '--', 'a.md');
+    const head = f.git('rev-parse', 'HEAD');
+
+    await expect(f.changes.commit('project', 'No identity')).rejects.toMatchObject({ kind: 'identity' });
+
+    expect(f.git('rev-parse', 'HEAD')).toBe(head);
+  });
 });
 
 describe('ChangesService: discard', () => {

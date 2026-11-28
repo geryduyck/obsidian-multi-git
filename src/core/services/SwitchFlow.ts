@@ -1,7 +1,7 @@
 import type { RepoStore } from '../repo/RepoStore';
 import { countChangedFiles, hasChanges, waitsForDecisions } from '../repo/status';
 import type { RepoInfo, RepoStatus } from '../repo/types';
-import type { BranchService } from './BranchService';
+import type { BranchService, CatchUp } from './BranchService';
 import { detachedParkKey, type ParkedChangesService, type RestoreResult } from './ParkedChangesService';
 
 /** What the user decides when there are uncommitted changes (functional plan 7.3). */
@@ -42,6 +42,8 @@ export type SwitchOutcome =
       parkedFrom: string | null;
       /** What happened to the parked changes of the target branch. */
       restore: RestoreResult;
+      /** For a branch checked out from the remote: what happened to the copy on this computer (see `CatchUp`). */
+      catchUp?: CatchUp;
     };
 
 /** The switch cannot start because a merge or a conflict is waiting for a decision. */
@@ -119,9 +121,10 @@ export class SwitchFlow {
       return parkedFrom === null ? { status: 'unchanged' } : { status: 'switched', branch: targetName, parkedFrom, restore: { status: 'none' } };
     }
 
+    let catchUp: CatchUp | undefined;
     try {
       if (target.type === 'local') await branches.switchTo(repoId, targetName);
-      else await branches.checkoutRemote(repoId, target.remote, targetName);
+      else catchUp = await branches.checkoutRemote(repoId, target.remote, targetName);
     } catch (error) {
       // Nothing moved: put the parked changes back where they were taken from.
       if (parkedFrom !== null) await parked.restore(repoId, parkedFrom).catch(() => undefined);
@@ -129,7 +132,7 @@ export class SwitchFlow {
     }
 
     const restore: RestoreResult = runOptions.restoreOnArrival === false ? { status: 'none' } : await parked.restore(repoId, targetName);
-    return { status: 'switched', branch: targetName, parkedFrom, restore };
+    return { status: 'switched', branch: targetName, parkedFrom, restore, ...(catchUp ? { catchUp } : {}) };
   }
 
   /** A merge, a conflict or the restore of parked changes waits for the user: the branch must not change under it. */

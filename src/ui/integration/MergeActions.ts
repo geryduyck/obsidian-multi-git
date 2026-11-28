@@ -5,7 +5,7 @@ import { gitErrorKind } from '../../core/services/errorKind';
 import type { MergeDefaults, MergeFlow, MergeOutcome, MergeUi, MergeVariant } from '../../core/services/MergeFlow';
 import { type MergeSource, MissingBranchError } from '../../core/services/MergeService';
 import type { RestoreResult } from '../../core/services/ParkedChangesService';
-import { describeBranchError, describeRestoreFailure, olderParkedNotice } from '../branchErrors';
+import { describeBranchError, describeIdentityProblem, describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import { MergeModal } from '../modals/MergeModal';
 import { SwitchGuardModal } from '../modals/SwitchGuardModal';
@@ -161,7 +161,9 @@ export class MergeActions implements MergeApi {
     if (outcome.step === 'pull') {
       notify(text.failedPull(outcome.main, describeSyncError(outcome.error, { remote: this.deps.getRemoteName() }).message));
     } else {
-      const detail = gitErrorKind(outcome.error) === 'dirtyTree' ? text.clashes : outcome.error instanceof MissingBranchError ? text.sourceMissing(outcome.source.label) : firstLine(outcome.error);
+      const detail =
+        describeIdentityProblem(outcome.error) ??
+        (gitErrorKind(outcome.error) === 'dirtyTree' ? text.clashes : outcome.error instanceof MissingBranchError ? text.sourceMissing(outcome.source.label) : firstLine(outcome.error));
       notify(text.failedOnMain(outcome.main, detail));
     }
     this.reportEnding(outcome);

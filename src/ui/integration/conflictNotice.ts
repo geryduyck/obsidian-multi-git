@@ -10,7 +10,7 @@ import type { NoticeAction } from './SyncActions';
 const REPEAT_AFTER_MS = 30_000;
 
 export interface ConflictNoticeDeps {
-  store: Pick<RepoStore, 'repos'>;
+  store: Pick<RepoStore, 'repos' | 'getMergeState'>;
   conflicts: Pick<ConflictService, 'isConflicted'>;
   /** Shows a notice with a button. */
   notifyWithActions: (message: string, actions: NoticeAction[]) => void;
@@ -37,6 +37,8 @@ export function createConflictNotice(deps: ConflictNoticeDeps): (file: Pick<TFil
     const key = `${repo.id}\0${repoPath}`;
     const last = shown.get(key);
     if (last !== undefined && now() - last < REPEAT_AFTER_MS) return;
+    // Something that was started outside Multi Git cannot be settled here: the resolver would only say so.
+    if (deps.store.getMergeState(repo.id)?.context === 'otherOperation') return;
     const conflicted = await deps.conflicts.isConflicted(repo.id, repoPath).catch(() => false);
     if (!conflicted) return;
 

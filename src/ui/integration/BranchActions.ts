@@ -304,6 +304,10 @@ export class BranchActions implements BranchActionsApi {
     const { notify } = this.deps;
     if (outcome.status !== 'switched') return;
     notify(outcome.parkedFrom === null ? text.notices.switched(outcome.branch) : this.parkedNotice(outcome.parkedFrom, outcome.branch));
+    const { catchUp } = outcome;
+    if (catchUp?.status === 'fastForwarded') notify(text.notices.caughtUp(outcome.branch, catchUp.behind));
+    else if (catchUp?.status === 'behind') notify(text.notices.copyBehind(outcome.branch, catchUp.behind));
+    else if (catchUp?.status === 'diverged') notify(text.notices.copyDiverged(outcome.branch));
     this.reportRestore(outcome.branch, outcome.restore);
   }
 

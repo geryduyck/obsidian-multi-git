@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { GitError } from '../../../src/core/git/errors';
 import { type ChangesLayout, ChangesPanel, type ChangesPanelHost } from '../../../src/ui/sidebar/ChangesPanel';
 import { createFakeChangesHost, type FakeChangesHost } from '../../helpers/fakeHost';
 import { createFakeStore, fakeRepo, type FakeStore } from '../../helpers/fakeStore';
@@ -445,6 +446,25 @@ describe('ChangesPanel (functional plan 6.1)', () => {
       expect(host.calls).toEqual(['commit:Add the intro']);
       expect(host.notices).toEqual(['Committed to feature/intro (abc1234).']);
       expect(message.value).toBe('');
+    });
+
+    it('F16: when git does not know who the user is, the notice names user.name and user.email and says to set them outside Obsidian', async () => {
+      const { host } = await mount(MIXED);
+      host.members.changes.commit = () => Promise.reject(new GitError('identity', 'Author identity unknown\n\n*** Please tell me who you are.'));
+      const message = container.querySelector<HTMLTextAreaElement>('.mgit-commit__message')!;
+      message.value = 'Add the intro';
+      message.dispatchEvent(new Event('input', { bubbles: true }));
+
+      container.querySelector<HTMLButtonElement>('.mgit-commit__button')?.click();
+      await settle();
+
+      expect(host.notices).toHaveLength(1);
+      expect(host.notices[0]).toMatch(/^Could not commit\. Git does not know who you are yet/);
+      expect(host.notices[0]).toContain('user.name');
+      expect(host.notices[0]).toContain('user.email');
+      expect(host.notices[0]).toContain('outside Obsidian');
+      expect(host.notices[0]).toContain('git config --global user.name "Your name"');
+      expect(host.notices[0]).not.toContain('Author identity unknown');
     });
 
     it('asks before it stages everything, and remembers "Do not ask me again"', async () => {

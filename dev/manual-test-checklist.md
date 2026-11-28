@@ -119,3 +119,14 @@ Checks that only a human can do in Obsidian. Items are appended per milestone du
 - Restore with a local edit overlapping a stashed file: no stray new files remain and the notice quotes git. Two parked sets for one branch: the notice mentions the earlier one.
 - A branch and a tag with the same name: push, merge and the status head all work.
 
+### Fix round B (final phase)
+
+- Start a rebase with a conflict in a terminal: the banner lists the files with a note and no buttons; an open resolver shows only the message; opening the note does not offer "Resolve with Multi Git".
+- Park changes on main, cherry-pick a conflicting commit in a terminal: no "Restoring your parked changes" banner, and the parked entry is still on the Branches tab afterwards.
+- With the resolver open, edit and save the same note in the editor, then press Save: nothing is overwritten, and a note and notice explain, with unchanged decisions kept.
+- Resolve a file, edit it again, press Cancel merge (merge commit and squash): the confirmation lists the file; after confirming the merge is undone.
+- On a machine without a git identity: commit, Finish, merge, squash and pull-merge messages tell you to set your name and email.
+- Move or delete the selected repo folder in Finder, and rename it in the file explorer: within about a second the sidebar switches to the first repo with a notice.
+- "Check out to test" on a behind, a diverged and an up-to-date local copy: check the notices.
+- Wording: "You are here" chip, merge dialog, Staged tooltips.
+

@@ -38,6 +38,8 @@ interface Harness {
   headReads: number[];
   /** What the next full status read answers. Replace `output` or `fail` between steps. */
   answers: { output: string; fail: Error | null; merge: string; head: string; delayStatus: (() => Promise<void>) | null };
+  /** The ids of the repositories the next scan finds. */
+  found: { ids: string[] };
   events: string[];
 }
 
@@ -46,6 +48,7 @@ async function createHarness(): Promise<Harness> {
   const answers: Harness['answers'] = { output: clean(), fail: null, merge: '', head: `${OID}|main`, delayStatus: null };
   const statusReads: number[] = [];
   const headReads: number[] = [];
+  const found = { ids: ['a', 'b'] };
 
   const runner: GitCommandRunner = {
     raw: () => Promise.resolve(''),
@@ -74,10 +77,7 @@ async function createHarness(): Promise<Harness> {
     discover: () =>
       Promise.resolve({
         status: 'ok' as const,
-        repos: [
-          { id: 'a', name: 'a', vaultPath: 'a', absPath: '/vault/a' },
-          { id: 'b', name: 'b', vaultPath: 'b', absPath: '/vault/b' },
-        ],
+        repos: found.ids.map((id) => ({ id, name: id, vaultPath: id, absPath: `/vault/${id}` })),
       }),
     createRunner: () => runner,
     scheduler,
@@ -88,7 +88,7 @@ async function createHarness(): Promise<Harness> {
   const events: string[] = [];
   store.on('statusChanged', (id) => events.push(`status:${id}`));
   store.on('mergeStateChanged', (id) => events.push(`merge:${id}`));
-  return { store, scheduler, statusReads, headReads, answers, events };
+  return { store, scheduler, statusReads, headReads, answers, found, events };
 }
 
 describe('RepoStore: the full status', () => {
@@ -145,6 +145,46 @@ describe('RepoStore: the full status', () => {
     h.answers.fail = null;
     await h.store.refreshStatus('a');
     expect(h.store.getState('a')?.summaryError).toBeNull();
+  });
+
+  it('C1: when the status of the selected repository fails because its folder is gone, one debounced rescan runs by itself: the first repository is selected and the user is told', async () => {
+    const h = await createHarness();
+    const disappeared: unknown[] = [];
+    h.store.on('repoDisappeared', (payload) => disappeared.push(payload));
+    h.store.select('b');
+    await h.store.refreshStatus('b');
+    expect(h.scheduler.pending.filter((task) => !task.cancelled)).toHaveLength(0);
+
+    // The folder of "b" is moved away: git cannot work there any more, and the next scan does not find it.
+    h.found.ids = ['a'];
+    h.answers.fail = new GitError('notARepo', 'Cannot use simple-git on a directory that does not exist');
+    await h.store.refreshStatus('b');
+    await h.store.refreshStatus('b');
+
+    // Nobody pressed "Rescan": the failed read asked for it, once, after a quiet moment.
+    expect(h.store.selectedRepoId).toBe('b');
+    const due = h.scheduler.pending.filter((task) => !task.cancelled);
+    expect(due).toHaveLength(1);
+    expect(due[0]?.delayMs).toBe(500);
+    h.scheduler.runAll();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(h.store.scanning).toBe(false);
+    expect(h.store.selectedRepoId).toBe('a');
+    expect(h.store.repos.map((repo) => repo.id)).toEqual(['a']);
+    expect(disappeared).toEqual([{ id: 'b', name: 'b', fallbackId: 'a' }]);
+  });
+
+  it('C1: a repository that stays broken (its folder is still found) is rescanned once, not again and again', async () => {
+    const h = await createHarness();
+    h.answers.fail = new GitError('notARepo', 'fatal: not a git repository');
+
+    await h.store.refreshStatus('a');
+    h.scheduler.runAll();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await h.store.refreshStatus('a');
+
+    expect(h.scheduler.pending.filter((task) => !task.cancelled)).toHaveLength(0);
   });
 
   it('lets the newest read win when an older, slower read finishes last', async () => {

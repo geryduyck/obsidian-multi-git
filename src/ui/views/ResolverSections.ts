@@ -1,5 +1,5 @@
 import { type ConflictSegment, type Decision, normaliseLineBreaks, type Segment } from '../../core/conflicts/parseConflicts';
-import { ResolutionModel } from '../../core/conflicts/ResolutionModel';
+import { type CarriedDecision, ResolutionModel } from '../../core/conflicts/ResolutionModel';
 import type { MergeLabels } from '../conflicts/mergeLabels';
 import { STRINGS } from '../strings';
 import { collapseText } from './textBlocks';
@@ -10,6 +10,8 @@ const text = STRINGS.conflicts.resolver;
 export interface ResolverSectionsOptions {
   segments: readonly Segment[];
   labels: MergeLabels;
+  /** Decisions of an earlier reading of the same file that still apply (the file was read again after it changed). */
+  inherit?: readonly CarriedDecision[];
   /** Called after every change of a decision, so the header can show the progress. */
   onChange: () => void;
 }
@@ -49,6 +51,7 @@ export class ResolverSections {
     private readonly options: ResolverSectionsOptions,
   ) {
     this.model = new ResolutionModel(options.segments);
+    if (options.inherit) this.model.inherit(options.inherit);
     this.el = parent.createDiv({ cls: 'mgit-resolver__sections' });
 
     const lastIndex = options.segments.length - 1;
@@ -174,6 +177,8 @@ export class ResolverSections {
     const decision = this.model.decisionFor(index);
     const kind = decision?.kind ?? null;
 
+    // A decision that was carried over from an earlier reading of the file brings its own text.
+    if (decision?.kind === 'custom' && card.edit.value !== decision.text) card.edit.value = decision.text;
     card.statusEl.setText(kind === null ? text.undecided : text.decisions[kind]);
     card.el.toggleClass('mgit-conflict-card--decided', kind !== null);
     card.sides.mine.toggleClass('mgit-conflict-card__side--chosen', kind === 'mine' || kind === 'both');

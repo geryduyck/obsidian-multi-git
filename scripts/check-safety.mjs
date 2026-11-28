@@ -11,8 +11,9 @@
  * Usage: node scripts/check-safety.mjs [--root <dir>]
  *
  * Because the patterns are matched anywhere in src/, comments and strings included, never write
- * the forbidden words there, not even to explain why they are forbidden. The one exception is the
- * safe flag `--no-rebase`, which the pull command has to pass.
+ * the forbidden words there, not even to explain why they are forbidden. The exceptions are the
+ * safe flag `--no-rebase`, which the pull command has to pass, and the two names `rebase-merge` and
+ * `rebase-apply`, which the conflict code looks for in the git folder (it only detects them).
  *
  * The git checks are deliberately cheap: regular expressions plus a look at the words around a
  * `clean` or `push`, not a parser. They catch the usual spellings (string and array forms, split
@@ -40,8 +41,14 @@ const SOURCE_RULES = [
   { id: 'reset-hard', pattern: /reset\s+--hard/g, message: 'a hard reset is forbidden (it destroys uncommitted work)' },
   { id: 'reset-hard', pattern: /['"`]reset['"`]\s*,\s*['"`]--hard['"`]/g, message: 'a hard reset is forbidden (it destroys uncommitted work)' },
   { id: 'reset-hard', pattern: /['"`]--hard['"`]/g, message: 'a hard reset is forbidden (it destroys uncommitted work)' },
-  // `--no-rebase` is the safe flag that makes pull merge instead of rewriting history, so it is allowed.
-  { id: 'rebase', pattern: /(?<!--no-)rebase/gi, message: 'history rewriting is forbidden: the plugin never rewrites commits (only --no-rebase is allowed)' },
+  // `--no-rebase` is the safe flag that makes pull merge instead of rewriting history, so it is allowed. So are exactly the names of the two
+  // folders git keeps while a history rewrite waits (`rebase-merge`, `rebase-apply`): the plugin only looks for them, to leave such a
+  // conflict to the tool that started it. Anything longer or attached to another word (`--rebase-merge`, `rebase-merges`) still fails.
+  {
+    id: 'rebase',
+    pattern: /(?<!--no-)(?!(?<![\w-])rebase-(?:merge|apply)(?![\w-]))rebase/gi,
+    message: 'history rewriting is forbidden: the plugin never rewrites commits (only --no-rebase, and the names rebase-merge and rebase-apply, are allowed)',
+  },
   { id: 'inner-html', pattern: /\binnerHTML\b/g, message: 'innerHTML is forbidden (use the Obsidian DOM API: createEl, createDiv, setText)' },
   { id: 'outer-html', pattern: /\bouterHTML\b/g, message: 'outerHTML is forbidden (use the Obsidian DOM API)' },
   { id: 'insert-adjacent-html', pattern: /\binsertAdjacentHTML\b/g, message: 'insertAdjacentHTML is forbidden (use the Obsidian DOM API)' },

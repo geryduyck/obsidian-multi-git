@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { type GuardChoice, type GuardRequest, SwitchBlockedError, type SwitchUi } from '../../../src/core/services/SwitchFlow';
 import { addRemote, commit, currentBranch, read, stashCount } from '../../helpers/branchHelpers';
 import { type ChangesFixture, createChangesFixture } from '../../helpers/changesFixture';
+import { commitFile } from '../../helpers/gitFixtures';
+import { createSyncFixture, type SyncFixture } from '../../helpers/syncFixture';
 
 async function setup(): Promise<ChangesFixture> {
   const f = await createChangesFixture();
@@ -226,6 +228,89 @@ describe('SwitchFlow (functional plan 7.3)', () => {
     expect(outcome).toMatchObject({ status: 'switched', branch: 'feature/shared', parkedFrom: 'main' });
     expect(read(f, 'shared.md')).toBe('shared\n');
     expect(f.git('rev-parse', '--abbrev-ref', 'feature/shared@{upstream}')).toBe('origin/feature/shared');
+  });
+
+  describe('C2: checking a branch out from the remote when a copy of it exists already (functional plan 11.2)', () => {
+    const remoteTarget = { type: 'remote', remote: 'origin', name: 'feature/x' } as const;
+
+    /** The colleague adds a commit to `feature/x` on the shared copy (and makes the branch when it is not there yet). */
+    const colleagueAdds = (f: SyncFixture, path: string): void => {
+      const { sandbox, author } = f.collab;
+      try {
+        sandbox.git(author.dir, 'switch', 'feature/x');
+      } catch {
+        sandbox.git(author.dir, 'switch', '-c', 'feature/x');
+      }
+      commitFile(sandbox, author.dir, path, `${path}\n`, `Add ${path}`);
+      sandbox.git(author.dir, 'push', '-u', 'origin', 'feature/x');
+    };
+
+    /** The reviewer has a copy of `feature/x` at the colleague's first commit, and is on main. */
+    async function reviewerWithCopy(): Promise<SyncFixture> {
+      const f = await createSyncFixture();
+      colleagueAdds(f, 'one.md');
+      f.git('fetch', 'origin');
+      f.git('switch', '--track', '-c', 'feature/x', 'origin/feature/x');
+      f.git('switch', 'main');
+      return f;
+    }
+
+    it('a copy that is behind (and has nothing of its own) is brought up to date, so the reviewer tests the latest files', async () => {
+      const f = await reviewerWithCopy();
+      colleagueAdds(f, 'two.md');
+      colleagueAdds(f, 'three.md');
+      f.git('fetch', 'origin');
+
+      const outcome = await f.switchFlow.run(f.repo.id, remoteTarget, fakeUi([]));
+
+      expect(outcome).toMatchObject({ status: 'switched', branch: 'feature/x', catchUp: { status: 'fastForwarded', behind: 2 } });
+      expect(f.git('rev-parse', 'HEAD')).toBe(f.git('rev-parse', 'origin/feature/x'));
+      expect(read(f, 'three.md')).toBe('three.md\n');
+      expect(f.git('status', '--porcelain')).toBe('');
+    });
+
+    it('a copy that has diverged is left as it is, and so is a copy in a working tree with changes; both are reported', async () => {
+      const diverged = await reviewerWithCopy();
+      diverged.git('switch', 'feature/x');
+      commit(diverged, 'mine.md', 'my own work\n');
+      diverged.git('switch', 'main');
+      colleagueAdds(diverged, 'two.md');
+      diverged.git('fetch', 'origin');
+      const mine = diverged.git('rev-parse', 'feature/x');
+
+      const outcome = await diverged.switchFlow.run(diverged.repo.id, remoteTarget, fakeUi([]));
+
+      expect(outcome).toMatchObject({ status: 'switched', branch: 'feature/x', catchUp: { status: 'diverged', ahead: 1, behind: 1 } });
+      expect(diverged.git('rev-parse', 'HEAD')).toBe(mine);
+      expect(read(diverged, 'two.md')).toBeNull();
+
+      // The guard of the flow normally clears the tree first, so the service is asked directly about a tree that has changes.
+      const dirty = await reviewerWithCopy();
+      colleagueAdds(dirty, 'two.md');
+      dirty.git('fetch', 'origin');
+      const before = dirty.git('rev-parse', 'feature/x');
+      dirty.write('wip.md', 'unfinished\n');
+
+      expect(await dirty.branches.checkoutRemote(dirty.repo.id, 'origin', 'feature/x')).toEqual({ status: 'behind', behind: 1 });
+      expect(dirty.git('rev-parse', 'HEAD')).toBe(before);
+      expect(read(dirty, 'wip.md')).toBe('unfinished\n');
+    });
+
+    it('a copy that is up to date is simply switched to, and a copy that is ahead keeps its own work', async () => {
+      const f = await reviewerWithCopy();
+      const tip = f.git('rev-parse', 'feature/x');
+
+      const upToDate = await f.switchFlow.run(f.repo.id, remoteTarget, fakeUi([]));
+
+      expect(upToDate).toMatchObject({ status: 'switched', catchUp: { status: 'current' } });
+      expect(f.git('rev-parse', 'HEAD')).toBe(tip);
+
+      commit(f, 'ahead.md', 'not shared yet\n');
+      f.git('switch', 'main');
+      const ahead = await f.switchFlow.run(f.repo.id, remoteTarget, fakeUi([]));
+      expect(ahead).toMatchObject({ status: 'switched', catchUp: { status: 'current' } });
+      expect(read(f, 'ahead.md')).toBe('not shared yet\n');
+    });
   });
 
   it('parks the changes of a detached HEAD under a label of their own and switches', async () => {

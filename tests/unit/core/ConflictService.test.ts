@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { conflictsOf } from '../../../src/core/conflicts/parseConflicts';
 import { ResolutionModel } from '../../../src/core/conflicts/ResolutionModel';
-import { ConflictsRemainError, NotConflictedError, NothingWaitingError } from '../../../src/core/services/ConflictService';
+import { ConflictsRemainError, FileChangedError, NotConflictedError, NothingWaitingError, OutsideOperationError } from '../../../src/core/services/ConflictService';
 import type { PullUi } from '../../../src/core/services/PullFlow';
 import { type GuardChoice, SwitchBlockedError } from '../../../src/core/services/SwitchFlow';
 import { commit, read, stashCount } from '../../helpers/branchHelpers';
@@ -358,6 +358,34 @@ describe('ConflictService: files the sections cannot be read from', () => {
     expect(f.git('diff', '--name-only', '--diff-filter=U')).toBe('');
   });
 
+  it('F11: saving never overwrites a file that changed after its sections were read: nothing is written, and reading it again then saving keeps the edit', async () => {
+    const f = await pullConflict({ sections: 3 });
+    const data = await f.conflicts.load(ID, 'notes.md');
+    if (data.mode !== 'sections') throw new Error('expected sections');
+    const model = new ResolutionModel(data.segments);
+    model.decideAll('mine');
+    // The note is edited in the editor (or a sync changes it) while the resolver is open.
+    const edited = `${data.text}An extra line that was typed in the editor\n`;
+    writeFileSync(join(f.dir, 'notes.md'), edited);
+
+    await expect(f.conflicts.saveResolved(ID, 'notes.md', model.build(), { loadedText: data.text })).rejects.toBeInstanceOf(FileChangedError);
+
+    expect(read(f, 'notes.md')).toBe(edited);
+    expect(f.writes).toEqual([]);
+    expect(f.git('diff', '--name-only', '--diff-filter=U')).toBe('notes.md');
+
+    // After reading the file again the same decisions can be saved, and the edit is part of the result.
+    const again = await f.conflicts.load(ID, 'notes.md');
+    if (again.mode !== 'sections') throw new Error('expected sections');
+    const next = new ResolutionModel(again.segments);
+    next.inherit(model.snapshot());
+    expect(next.complete).toBe(true);
+    await f.conflicts.saveResolved(ID, 'notes.md', next.build(), { loadedText: again.text });
+    expect(read(f, 'notes.md')).toContain('An extra line that was typed in the editor\n');
+    expect(read(f, 'notes.md')).not.toMatch(MARKERS);
+    expect(f.git('diff', '--name-only', '--diff-filter=U')).toBe('');
+  });
+
   it('a file where git chose a version and wrote no markers (a "binary" merge setting) is a whole-file choice', async () => {
     const f = await createSyncFixture();
     f.colleaguePush('.gitattributes', 'data.txt merge=binary\n');
@@ -619,21 +647,90 @@ describe('ConflictService: a merge that was started outside Multi Git (functiona
     expect(read(cancelled, 'README.md')).toBe('# main title\n');
   });
 
-  it('a conflict of another kind of operation (a cherry-pick) is "external" without a name for the other side', async () => {
+  /** `README.md` differs between main and `other`, so picking the commit of `other` onto main stops on a conflict. */
+  async function mainAndOther() {
     const f = await createChangesFixture();
     await f.store.refreshSelected();
     f.git('switch', '-c', 'other');
     const picked = commit(f, 'README.md', '# other title\n');
     f.git('switch', 'main');
     commit(f, 'README.md', '# main title\n');
+    return { f, picked };
+  }
+  const recognised = (f: Awaited<ReturnType<typeof mainAndOther>>['f']): Promise<void> =>
+    until(() => f.store.getMergeState(ID)?.source === 'detected' && f.store.getMergeState(ID)?.context !== 'external', 'the operation to be recognised');
+
+  it('a conflict of another kind of operation (a cherry-pick) is only shown: it has no name for the other side and nothing can be chosen', async () => {
+    const { f, picked } = await mainAndOther();
     try {
       f.git('cherry-pick', picked);
     } catch {
       // The cherry-pick stops on the conflict.
     }
     await f.store.refreshStatus(ID);
+    await recognised(f);
 
-    expect(f.store.getMergeState(ID)).toMatchObject({ context: 'external', theirsLabel: null });
+    expect(f.store.getMergeState(ID)).toMatchObject({ context: 'otherOperation', theirsLabel: null });
     expect(await f.conflicts.list(ID)).toEqual([{ path: 'README.md', code: 'UU', kind: 'bothModified', keeper: null }]);
+  });
+
+  it('F5: parked changes of the branch are not taken for the cause of a conflict that a cherry-pick from a terminal made, so finishing it elsewhere leaves them parked', async () => {
+    const { f, picked } = await mainAndOther();
+    // The parked changes hold README.md, the very file that is in conflict later: only the cherry-pick itself says they are not the cause.
+    f.write('README.md', '# parked version\n');
+    await f.parked.park(ID, 'main');
+    expect(stashCount(f)).toBe(1);
+    try {
+      f.git('cherry-pick', picked);
+    } catch {
+      // The cherry-pick stops on the conflict.
+    }
+    await f.store.refreshStatus(ID);
+    await recognised(f);
+
+    expect(f.store.getMergeState(ID)?.context).toBe('otherOperation');
+    expect(f.store.getState(ID)?.parkedRestore).toBeNull();
+    // What the banner would do for a restore: settle the file, then Finish, which drops the parked copy. Neither is possible here.
+    await expect(f.conflicts.resolveWhole(ID, 'README.md', 'theirs')).rejects.toBeInstanceOf(OutsideOperationError);
+    await expect(f.conflicts.finish(ID)).rejects.toBeInstanceOf(OutsideOperationError);
+
+    // The user finishes the cherry-pick where it was started.
+    f.write('README.md', '# both titles\n');
+    f.git('add', '--', 'README.md');
+    f.git('-c', 'core.editor=true', 'cherry-pick', '--continue');
+    await f.store.refreshStatus(ID);
+
+    expect(stashCount(f)).toBe(1);
+    expect(f.git('stash', 'list')).toContain('multi-git:park:main');
+    expect(f.store.getMergeState(ID)).toBeNull();
+  });
+
+  it('F13: a conflict of a history rewrite from a terminal (where "mine" and "theirs" swap) is only shown: no side can be chosen, saved, finished or cancelled', async () => {
+    const f = await createChangesFixture();
+    await f.store.refreshSelected();
+    f.git('switch', '-c', 'feature');
+    commit(f, 'README.md', '# feature title\n');
+    f.git('switch', 'main');
+    commit(f, 'README.md', '# main title\n');
+    f.git('switch', 'feature');
+    try {
+      f.git('rebase', 'main');
+    } catch {
+      // The rewrite stops on the conflict, as the terminal would show.
+    }
+    await f.store.refreshStatus(ID);
+    await until(() => f.store.getMergeState(ID)?.context === 'otherOperation', 'the operation to be recognised');
+    const before = read(f, 'README.md');
+
+    expect(f.store.getMergeState(ID)).toMatchObject({ context: 'otherOperation', source: 'detected', files: ['README.md'] });
+    await expect(f.conflicts.resolveWhole(ID, 'README.md', 'mine')).rejects.toBeInstanceOf(OutsideOperationError);
+    await expect(f.conflicts.resolveWhole(ID, 'README.md', 'theirs')).rejects.toBeInstanceOf(OutsideOperationError);
+    await expect(f.conflicts.saveResolved(ID, 'README.md', '# anything\n')).rejects.toBeInstanceOf(OutsideOperationError);
+    await expect(f.conflicts.finish(ID)).rejects.toBeInstanceOf(OutsideOperationError);
+    await expect(f.conflicts.cancel(ID)).rejects.toBeInstanceOf(OutsideOperationError);
+
+    expect(read(f, 'README.md')).toBe(before);
+    expect(status(f)).toContain('UU README.md');
+    expect(existsSync(join(f.dir, '.git', 'rebase-merge')) || existsSync(join(f.dir, '.git', 'rebase-apply'))).toBe(true);
   });
 });

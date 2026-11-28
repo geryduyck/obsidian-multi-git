@@ -23,7 +23,7 @@ describe('the notice when a conflicted note is opened in the editor (functional 
     opened = [];
     time = 1_000;
     handle = createConflictNotice({
-      store: { repos: [fakeRepo('clients/acme'), fakeRepo('other')] },
+      store: { repos: [fakeRepo('clients/acme'), fakeRepo('other')], getMergeState: () => null },
       conflicts: { isConflicted: (repoId, path) => Promise.resolve(conflicted.has(`${repoId}\0${path}`)) },
       notifyWithActions: (message, actions) => {
         notices.push({ message, actions });
@@ -66,7 +66,7 @@ describe('the notice when a conflicted note is opened in the editor (functional 
 
   it('stays quiet when git cannot answer', async () => {
     const broken = createConflictNotice({
-      store: { repos: [fakeRepo('clients/acme')] },
+      store: { repos: [fakeRepo('clients/acme')], getMergeState: () => null },
       conflicts: { isConflicted: () => Promise.reject(new Error('no git')) },
       notifyWithActions: (message, actions) => {
         notices.push({ message, actions });
@@ -87,7 +87,7 @@ describe('the notice when a conflicted note is opened in the editor (functional 
     plugin.load();
 
     registerConflictNotice(plugin as unknown as ObsidianPlugin, {
-      store: { repos: [fakeRepo('clients/acme')] },
+      store: { repos: [fakeRepo('clients/acme')], getMergeState: () => null },
       conflicts: { isConflicted: () => Promise.resolve(true) },
       notifyWithActions: (message, actions) => {
         notices.push({ message, actions });

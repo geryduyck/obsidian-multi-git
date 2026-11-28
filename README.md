@@ -26,7 +26,7 @@ Multi Git is not in the community plugin list yet. To install a build:
 | Repository | A project folder whose history is tracked. Multi Git lists every one it finds in the vault. |
 | Main | The shared, approved version of the project (usually `main` or `master`). Branches are always compared with it. |
 | Branch | A separate line of work, so related changes stay together. Every branch has its own colour, shown everywhere. |
-| Changes | Files you edited since the last save point. You choose which ones go into the next commit (staged). |
+| Changes | Files you edited since the last save point. You choose which ones go into the next save point (staged). |
 | Commit | A save point with a short description of what you changed. |
 | Parked changes | Unfinished changes put aside on one branch. They come back by themselves when you return to that branch. |
 | Fetch, Pull, Push | Fetch checks the shared copy for news without touching your files. Pull brings colleagues' work into your branch. Push sends your save points to the shared copy. |

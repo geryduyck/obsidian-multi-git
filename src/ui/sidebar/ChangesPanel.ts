@@ -5,6 +5,7 @@ import type { FileChange, RepoInfo, RepoState, RepoStatus } from '../../core/rep
 import { EmptyCommitMessageError, NothingToCommitError } from '../../core/services/ChangesService';
 import { Collapsible } from '../../shared/Collapsible';
 import { IconButton } from '../../shared/IconButton';
+import { describeIdentityProblem } from '../branchErrors';
 import type { ConfirmOptions } from '../modals/ConfirmModal';
 import { STRINGS } from '../strings';
 import { buildTree, flattenTree, splitPath } from './changeTree';
@@ -484,7 +485,7 @@ export class ChangesPanel {
       (error) => {
         if (error instanceof EmptyCommitMessageError) return text.notices.emptyMessage;
         if (error instanceof NothingToCommitError) return text.notices.nothingToCommit;
-        return text.notices.commitFailed(errorText(error));
+        return text.notices.commitFailed(describeIdentityProblem(error) ?? errorText(error));
       },
     );
   }

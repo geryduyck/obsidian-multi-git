@@ -72,6 +72,11 @@ describe('scripts/check-safety.mjs', () => {
       ['rebase', 'rebase as a command', "await git.raw(['rebase', 'main']);"],
       ['rebase', 'rebase in a comment', '// we could rebase here'],
       ['rebase', 'a rebase flag', "await git.pull(['--rebase']);"],
+      ['rebase', 'rebase as a command next to an allowed name', "await git.raw(['rebase', 'main']); const a = 'rebase-merge';"],
+      ['rebase', 'rebase-merge as a flag', "await git.pull(['--rebase-merge']);"],
+      ['rebase', 'a longer name that starts like an allowed one', "const folder = 'rebase-merges';"],
+      ['rebase', 'rebase-apply with more attached to it', "const folder = 'rebase-apply-all';"],
+      ['rebase', 'an allowed name glued to another word', "const folder = 'prerebase-merge';"],
       ['clean-fd', 'clean -fd in a command string', "exec('git clean -fd');"],
       ['clean-fd', 'clean with combined flags', "await git.raw(['clean', '-fdx']);"],
       ['clean-fd', 'clean with separate flags', "await git.raw(['clean', '-f', '-d']);"],
@@ -113,6 +118,7 @@ describe('scripts/check-safety.mjs', () => {
       const project = createProject({
         'src/core/git/ok.ts': [
           "await git.raw(['pull', '--no-rebase', '--no-edit']);",
+          "const markers = ['CHERRY_PICK_HEAD', 'rebase-merge', 'rebase-apply'];",
           "await git.raw(['reset', '--merge']);",
           "await git.raw(['push', '--set-upstream', 'origin', 'main']);",
           "await git.raw(['clean', '-f', '--', 'one-untracked-file.md']);",

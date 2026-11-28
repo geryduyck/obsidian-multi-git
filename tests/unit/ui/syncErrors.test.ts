@@ -16,6 +16,10 @@ const MESSAGES: readonly (readonly [GitErrorKind, string])[] = [
   ['dirtyTree', 'Commit or park your changes first.'],
   ['notARepo', 'This folder is not a git repository any more.'],
   ['gitMissing', 'Git could not be started. Check the git program in the settings.'],
+  [
+    'identity',
+    'Git does not know who you are yet, so it cannot save this as a commit. Set your name (user.name) and your email address (user.email) in your git settings outside Obsidian, then try again. For example, in a terminal: git config --global user.name "Your name" and git config --global user.email "you@example.com"',
+  ],
   ['unknown', 'Git could not finish this. Choose Show details to read what git said.'],
 ];
 

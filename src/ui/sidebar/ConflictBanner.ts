@@ -81,6 +81,7 @@ export class ConflictBanner {
   private readonly listEl: HTMLElement;
   private readonly messageEl: HTMLElement;
   private readonly messageInput: HTMLTextAreaElement;
+  private readonly actionsEl: HTMLElement;
   private readonly finishButton: HTMLButtonElement;
   private readonly cancelButton: HTMLButtonElement;
   private readonly unsubscribe: (() => void)[] = [];
@@ -127,6 +128,7 @@ export class ConflictBanner {
     });
 
     const actions = this.el.createDiv({ cls: 'mgit-conflict-banner__actions' });
+    this.actionsEl = actions;
     this.finishButton = actions.createEl('button', { cls: 'mod-cta', attr: { type: 'button' } });
     this.cancelButton = actions.createEl('button', { cls: 'mod-warning', attr: { type: 'button' } });
     this.finishButton.addEventListener('click', () => {
@@ -184,9 +186,12 @@ export class ConflictBanner {
     this.summaryEl.setText(labels.summary(remaining));
 
     const total = files.length;
-    this.progressEl.setText(total === 0 ? '' : text.banner.progress(total - remaining, total));
-    this.progressEl.hidden = total === 0;
-    this.barEl.hidden = total === 0;
+    // Something started outside Multi Git is only shown: it has no progress to make here and nothing to finish or cancel.
+    const shown = total > 0 && !labels.outside;
+    this.progressEl.setText(shown ? text.banner.progress(total - remaining, total) : '');
+    this.progressEl.hidden = !shown;
+    this.barEl.hidden = !shown;
+    this.actionsEl.hidden = labels.outside;
     this.fillEl.setCssProps({ '--mgit-progress': total === 0 ? '0%' : `${Math.round(((total - remaining) / total) * 100)}%` });
 
     this.renderFiles(snapshot);
@@ -218,6 +223,14 @@ export class ConflictBanner {
       if (file.resolved) {
         top.createSpan({ cls: 'mgit-conflict-file__name', text: name, attr: { title: file.path } });
         top.createSpan({ cls: 'mgit-conflict-file__state', text: text.banner.resolved });
+        continue;
+      }
+
+      // Not ours to settle: the name and what is wrong, and no way to choose a version.
+      if (snapshot.labels.outside) {
+        top.createSpan({ cls: 'mgit-conflict-file__name', text: name, attr: { title: file.path } });
+        if (dir !== '') top.createSpan({ cls: 'mgit-conflict-file__dir', text: dir });
+        row.createDiv({ cls: 'mgit-conflict-file__note', text: snapshot.labels.caseText(file.kind) });
         continue;
       }
 
@@ -267,7 +280,7 @@ export class ConflictBanner {
 
   /** The commit message is only for a merge. Typing is never overwritten: the prefill only fills an untouched field. */
   private renderMessage(snapshot: Snapshot): void {
-    const visible = !snapshot.labels.restore && snapshot.mergeInProgress;
+    const visible = !snapshot.labels.restore && !snapshot.labels.outside && snapshot.mergeInProgress;
     this.messageEl.hidden = !visible;
     if (!visible) return;
 

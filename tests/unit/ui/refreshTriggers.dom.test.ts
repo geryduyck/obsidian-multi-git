@@ -6,7 +6,7 @@ import type { GitCommandRunner } from '../../../src/core/git/GitRunner';
 import type { Scheduler } from '../../../src/shared/scheduler';
 import { registerRefreshTriggers } from '../../../src/ui/integration/refreshTriggers';
 import { createFakeStore, fakeRepo, type FakeStore, mainOnlySnapshot } from '../../helpers/fakeStore';
-import { createStubApp, installObsidianDomHelpers, Plugin as StubPlugin, TFile } from '../../stubs/obsidian';
+import { createStubApp, installObsidianDomHelpers, Plugin as StubPlugin, TFile, TFolder } from '../../stubs/obsidian';
 
 class Plain extends StubPlugin {}
 
@@ -15,6 +15,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
   let statusReads: number;
   let headReads: number;
   let branchReads: number;
+  let scans: number;
   let fake: FakeStore;
   let app: ReturnType<typeof createStubApp>;
   let plugin: StubPlugin;
@@ -35,6 +36,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
     statusReads = 0;
     headReads = 0;
     branchReads = 0;
+    scans = 0;
     const counting = (id: string): GitCommandRunner => ({
       raw: () => Promise.resolve(''),
       read: (args) => {
@@ -52,6 +54,10 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
     });
     fake = createFakeStore([fakeRepo('clients/acme'), fakeRepo('clients/beta')], {
       scheduler,
+      discover: () => {
+        scans += 1;
+        return Promise.resolve({ status: 'ok', repos: [fakeRepo('clients/acme'), fakeRepo('clients/beta')] });
+      },
       createRunner: (info) => counting(info.id),
       loadBranches: () => {
         branchReads += 1;
@@ -62,6 +68,7 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
     await fake.store.refreshSelected();
     statusReads = 0;
     branchReads = 0;
+    scans = 0;
 
     app = createStubApp();
     plugin = new Plain(app, { id: 'multi-git', name: 'Multi Git', version: '0', minAppVersion: '0', description: '' });
@@ -110,6 +117,30 @@ describe('registerRefreshTriggers (technical plan 3.9)', () => {
 
     app.vault.trigger('rename', new TFile('elsewhere/moved.md'), 'clients/acme/was-here.md');
     expect(scheduled()).toBe(1);
+  });
+
+  it.each([
+    ['deleted', (): void => app.vault.trigger('delete', new TFolder('clients/beta'))],
+    ['renamed', (): void => app.vault.trigger('rename', new TFolder('clients/beta-moved'), 'clients/beta')],
+    ['deleted with the folder that holds it', (): void => app.vault.trigger('delete', new TFolder('clients'))],
+  ])('C1: schedules one rescan when the folder of a repository is %s, without anybody pressing "Rescan"', async (_name, act) => {
+    act();
+    act();
+
+    expect(scheduled()).toBe(1);
+    expect(scans).toBe(0);
+    await flush();
+    expect(scans).toBe(1);
+  });
+
+  it('C1: does not rescan for notes and folders that are no repository', async () => {
+    app.vault.trigger('delete', new TFile('clients/acme/notes/plan.md'));
+    app.vault.trigger('delete', new TFolder('clients/acme/notes'));
+    app.vault.trigger('rename', new TFolder('elsewhere/new'), 'elsewhere/old');
+    app.vault.trigger('delete', new TFolder('clients/acme-two'));
+    await flush();
+
+    expect(scans).toBe(0);
   });
 
   it('follows the selection', async () => {

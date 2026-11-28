@@ -28,9 +28,24 @@ function firstLine(error: unknown): string {
   return message.split('\n', 1)[0]?.trim() ?? '';
 }
 
+/**
+ * What to tell the user when git refused a commit because it does not know who they are (no `user.name` or `user.email`): what to set and
+ * where, with the command as a second hint. Null for any other error. Every flow that makes a commit says this, so it lives in one place.
+ */
+export function describeIdentityProblem(error: unknown): string | null {
+  return gitErrorKind(error) === 'identity' ? identityMessage() : null;
+}
+
+/** The sentence about a missing name and email address: what to set and where, then the command as a hint. */
+export function identityMessage(): string {
+  return `${STRINGS.identity.problem} ${STRINGS.identity.hint}`;
+}
+
 /** What to tell the user when a branch operation failed: plain language for the cases we know, git's first line otherwise. */
 export function describeBranchError(error: unknown): string {
   const text = STRINGS.branches.notices;
+  const identity = describeIdentityProblem(error);
+  if (identity !== null) return identity;
   if (error instanceof InvalidBranchNameError) return describeNameProblem(error.problem);
   if (error instanceof BranchProtectedError) return error.reason === 'default' ? text.protectedDefault(error.branch) : text.protectedCurrent(error.branch);
   if (error instanceof UnusableBranchNameError) return text.unusableName(error.branch);

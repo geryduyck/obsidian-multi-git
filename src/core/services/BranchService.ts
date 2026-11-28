@@ -11,10 +11,12 @@ import {
 import { readCurrentBranch } from '../git/currentBranch';
 import type { GitCommandRunner } from '../git/GitRunner';
 import type { RepoStore } from '../repo/RepoStore';
+import { hasChanges } from '../repo/status';
 import type { BranchListing, BranchSnapshot, LocalBranch, RemoteBranch, RepoInfo } from '../repo/types';
 import type { BranchColourService } from './BranchColourService';
 import { type BranchNameProblem, findBranchNameProblem, InvalidBranchNameError } from './branchName';
 import type { ParkedChangesService } from './ParkedChangesService';
+import { StatusService } from './StatusService';
 
 /** Short names of the operations, shown while one runs. They live in the strings file and are passed in. */
 export interface BranchLabels {
@@ -77,6 +79,23 @@ export class UnusableBranchNameError extends Error {
     this.name = 'UnusableBranchNameError';
   }
 }
+
+/**
+ * What checking out a branch of the remote did to the copy of it on this computer (functional plan 11.2: the reviewer must test the latest
+ * work, not an old copy):
+ *
+ *   new            there was no copy: it was made from the shared branch
+ *   current        the copy has everything the shared branch has
+ *   fastForwarded  the copy was behind and nothing of its own was on it: it was brought up to date (`behind` save points)
+ *   behind         the copy is behind, but it was left as it was because the working tree has changes
+ *   diverged       the copy and the shared branch both have save points the other lacks: nothing was touched
+ */
+export type CatchUp =
+  | { status: 'new' }
+  | { status: 'current' }
+  | { status: 'fastForwarded'; behind: number }
+  | { status: 'behind'; behind: number }
+  | { status: 'diverged'; ahead: number; behind: number };
 
 /** What the confirmation dialog of "delete" needs to know. */
 export interface DeletePlan {
@@ -289,16 +308,22 @@ export class BranchService {
 
   /**
    * Checks out a branch of the remote: creates a local branch with the same name that tracks it and switches to
-   * it. When that local branch exists already, it is simply switched to.
+   * it. When that local branch exists already, it is switched to and, when it is behind the shared branch and has nothing of its own,
+   * brought up to date with a fast-forward (`merge --ff-only`): a reviewer who checks a branch out to test it must see the latest work.
+   * A copy that has diverged, or a working tree with changes, is left alone and reported.
    */
-  async checkoutRemote(repoId: string, remote: string, name: string): Promise<void> {
+  async checkoutRemote(repoId: string, remote: string, name: string): Promise<CatchUp> {
     this.assertUsable(name);
     this.assertUsable(remote);
-    await this.run(repoId, this.options.labels.checkout, async ({ runner, repo }) => {
+    return this.run(repoId, this.options.labels.checkout, async ({ runner, repo }) => {
       await this.options.beforeWorkingTreeChange?.(repo);
       const refs = await this.readRefs(runner);
-      if (refs.local.some((ref) => ref.name === name)) await runner.raw(['switch', '--no-guess', name]);
-      else await runner.raw(['switch', '--track', '-c', name, `${remote}/${name}`]);
+      if (!refs.local.some((ref) => ref.name === name)) {
+        await runner.raw(['switch', '--track', '-c', name, `${remote}/${name}`]);
+        return { status: 'new' } as const;
+      }
+      await runner.raw(['switch', '--no-guess', name]);
+      return this.catchUp(runner, remote, name);
     });
   }
 
@@ -543,6 +568,26 @@ export class BranchService {
   /** Names that start with a dash would be read as options by git. Branches created with git never have one. */
   private assertUsable(name: string): void {
     if (name === '' || name.startsWith('-')) throw new UnusableBranchNameError(name);
+  }
+
+  /** Compares the branch that was just switched to with its shared counterpart and brings it up to date when that is safe. See `CatchUp`. */
+  private async catchUp(runner: GitCommandRunner, remote: string, name: string): Promise<CatchUp> {
+    const shared = `refs/remotes/${remote}/${name}`;
+    if ((await this.quiet(runner, ['rev-parse', '-q', '--verify', shared])) === '') return { status: 'current' };
+    const counts = parseLeftRight(await this.quiet(runner, ['rev-list', '--left-right', '--count', `refs/heads/${name}...${shared}`]));
+    // `left` is only on this computer, `right` only on the shared copy.
+    if (!counts || counts.right === 0) return { status: 'current' };
+    if (counts.left > 0) return { status: 'diverged', ahead: counts.left, behind: counts.right };
+
+    const behind = counts.right;
+    if (hasChanges(await new StatusService(runner).read())) return { status: 'behind', behind };
+    try {
+      await runner.raw(['merge', '--ff-only', shared]);
+    } catch {
+      // Git refused (a file in the way, say): the copy stays as it was and the user is told to pull.
+      return { status: 'behind', behind };
+    }
+    return { status: 'fastForwarded', behind };
   }
 
   private async quiet(runner: GitCommandRunner, args: readonly string[]): Promise<string> {

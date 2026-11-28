@@ -9,6 +9,8 @@ export interface MergeLabels {
   context: MergeContext;
   /** True for the restore of parked changes: its finish and cancel work differently and have their own wording. */
   restore: boolean;
+  /** True for something that was started outside Multi Git (not a merge): its files are listed, but no choice, Finish or Cancel is offered. */
+  outside: boolean;
   /** Short names for sentences: "main", "feature/intro", "your parked changes". */
   mineName: string;
   theirsName: string;
@@ -52,6 +54,7 @@ export function describeMerge(state: Pick<MergeState, 'context' | 'mineLabel' | 
   const theirsLabel = state?.theirsLabel ?? null;
   const table = SIDE_TABLE[context];
   const restore = context === 'parkedRestore';
+  const outside = context === 'otherOperation';
   const group = restore ? 'parkedRestore' : 'merge';
 
   const mineName = nameOf(table.mine, mineLabel);
@@ -73,11 +76,15 @@ export function describeMerge(state: Pick<MergeState, 'context' | 'mineLabel' | 
     case 'external':
       title = text.title.external(mineLabel, theirsLabel);
       break;
+    case 'otherOperation':
+      title = text.title.otherOperation;
+      break;
   }
 
   return {
     context,
     restore,
+    outside,
     mineName,
     theirsName,
     mineSide,
@@ -95,8 +102,9 @@ export function describeMerge(state: Pick<MergeState, 'context' | 'mineLabel' | 
       const extra = group === 'merge' && bringsBackParked ? text.cancelConfirm.merge.bringsBackParked : '';
       return { title: question.title, message: question.message + extra, confirmLabel: question.confirm, cancelLabel: question.keep };
     },
-    summary: (remaining) => (remaining > 0 ? text.needDecision(remaining) : text.allDecided[group]),
+    summary: (remaining) => (outside ? text.outside.summary(remaining) : remaining > 0 ? text.needDecision(remaining) : text.allDecided[group]),
     caseText: (kind) => {
+      if (outside) return text.outside.file;
       switch (kind) {
         case 'bothModified':
           return text.cases.bothModified;

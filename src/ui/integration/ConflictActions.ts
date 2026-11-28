@@ -4,11 +4,13 @@ import {
   type ConflictFileInfo,
   type ConflictService,
   ConflictsRemainError,
+  EditedAfterResolvingError,
   type FinishResult,
   NothingWaitingError,
+  OutsideOperationError,
 } from '../../core/services/ConflictService';
 import type { MergeOutcome } from '../../core/services/MergeFlow';
-import { describeRestoreFailure, olderParkedNotice } from '../branchErrors';
+import { describeIdentityProblem, describeRestoreFailure, olderParkedNotice } from '../branchErrors';
 import { describeMerge } from '../conflicts/mergeLabels';
 import type { ConfirmOptions, ConfirmResult } from '../modals/ConfirmModal';
 import type { ConflictsApi } from '../sidebar/SidebarHost';
@@ -18,7 +20,7 @@ const text = STRINGS.conflicts;
 
 export interface ConflictActionsDeps {
   store: RepoStore;
-  conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel'>;
+  conflicts: Pick<ConflictService, 'list' | 'resolveWhole' | 'defaultMessage' | 'finish' | 'cancel' | 'editedAfterResolving'>;
   notify: (message: string) => void;
   confirm: (options: ConfirmOptions) => Promise<ConfirmResult>;
   /** Opens the resolver for one file in the main area. */
@@ -74,9 +76,11 @@ export class ConflictActions implements ConflictsApi {
     const state = store.getMergeState(repoId);
     const labels = describeMerge(state, store.getState(repoId)?.status?.branch.head ?? null);
     const question = labels.cancelConfirm(state?.restoresParked ?? state?.onCancelled !== undefined);
+    // Settled files that were edited again: git cannot take the merge back until those edits are undone, so the user is told before it happens.
+    const edited = labels.restore ? [] : await conflicts.editedAfterResolving(repoId).catch(() => []);
     const answer = await confirm({
       title: question.title,
-      message: question.message,
+      message: edited.length > 0 ? question.message + text.cancelConfirm.merge.edited(edited) : question.message,
       items: state?.files,
       confirmLabel: question.confirmLabel,
       cancelLabel: question.cancelLabel,
@@ -85,7 +89,7 @@ export class ConflictActions implements ConflictsApi {
     if (!answer.confirmed) return false;
 
     try {
-      this.reportCancel(repoId, await conflicts.cancel(repoId));
+      this.reportCancel(repoId, await conflicts.cancel(repoId, { discardEdits: edited.length > 0 }));
       return true;
     } catch (error) {
       notify(text.notices.cancelFailed(this.describe(error)));
@@ -108,7 +112,9 @@ export class ConflictActions implements ConflictsApi {
   private describe(error: unknown): string {
     if (error instanceof ConflictsRemainError) return text.notices.conflictsRemain;
     if (error instanceof NothingWaitingError) return text.notices.notWaiting;
-    return firstLine(error);
+    if (error instanceof OutsideOperationError) return text.notices.outside;
+    if (error instanceof EditedAfterResolvingError) return text.notices.editedAfterResolving(error.files);
+    return describeIdentityProblem(error) ?? firstLine(error);
   }
 
   /** What happened when a merge was finished, including the parked changes that came back afterwards. */

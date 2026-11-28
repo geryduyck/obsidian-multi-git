@@ -98,6 +98,8 @@ export class RepoStore {
   /** Names of repositories seen in earlier scans, to word the "disappeared" notice. */
   private readonly knownNames = new Map<string, string>();
   private readonly statusDebouncers = new Map<string, Debouncer>();
+  /** Looks for the repositories again shortly after something shows that one is gone (see `scheduleRescan`). */
+  private readonly rescanDebouncer: Debouncer;
   /** Per repository: the number of the newest status read, and of the newest one that was applied. */
   private readonly statusReads = new Map<string, { started: number; applied: number }>();
   /** The same for the branch reads. */
@@ -127,6 +129,13 @@ export class RepoStore {
     this.summaryTtlMs = options.summaryTtlMs ?? DEFAULT_SUMMARY_TTL_MS;
     this.scheduler = options.scheduler ?? windowScheduler;
     this.statusDebounceMs = options.statusDebounceMs ?? DEFAULT_STATUS_DEBOUNCE_MS;
+    this.rescanDebouncer = new Debouncer(
+      () => {
+        void this.rescan();
+      },
+      this.statusDebounceMs,
+      this.scheduler,
+    );
     this.currentSelectedId = options.getInitialSelectedId?.() ?? null;
   }
 
@@ -216,6 +225,15 @@ export class RepoStore {
     }
     this.scan = this.runScans();
     return this.scan;
+  }
+
+  /**
+   * Looks for the repositories again once things have been quiet for a moment (functional plan 4.3, "selected repo disappeared"): a
+   * folder that was moved or deleted shows up as a failed read or as a vault event, and the scan then selects the first repository that
+   * is left and tells the user. Many calls in a row cause one scan.
+   */
+  scheduleRescan(): void {
+    this.rescanDebouncer.trigger();
   }
 
   private async runScans(): Promise<void> {
@@ -377,9 +395,12 @@ export class RepoStore {
     if (!state) return null;
     this.summaryTimes.set(id, this.now());
     const changed = JSON.stringify(state.summary) !== JSON.stringify(summary) || state.summaryError !== error;
+    const becameGone = error === 'notARepo' && state.summaryError !== error;
     state.summary = summary ?? state.summary;
     state.summaryError = error;
     if (changed) this.emitter.emit('statusChanged', id);
+    // The folder or the repository is gone: one scan finds out what is left (a repository that stays broken does not scan again).
+    if (becameGone) this.scheduleRescan();
     return state.summary;
   }
 
@@ -685,6 +706,8 @@ export class RepoStore {
     if (!state || state.summaryError === kind) return;
     state.summaryError = kind;
     this.emitter.emit('statusChanged', id);
+    // The folder or the repository is gone: one scan finds out what is left (a repository that stays broken does not scan again).
+    if (kind === 'notARepo') this.scheduleRescan();
   }
 
   /** Reads the names of the configured remotes (`git remote`). The sync buttons are switched off when there is none. */
@@ -730,6 +753,7 @@ export class RepoStore {
   destroy(): void {
     for (const debouncer of this.statusDebouncers.values()) debouncer.cancelPending();
     this.statusDebouncers.clear();
+    this.rescanDebouncer.cancelPending();
     for (const unsubscribe of this.queueSubscriptions.values()) unsubscribe();
     this.queueSubscriptions.clear();
     this.emitter.clear();
