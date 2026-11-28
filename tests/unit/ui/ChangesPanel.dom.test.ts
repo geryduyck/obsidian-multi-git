@@ -429,7 +429,7 @@ describe('ChangesPanel (functional plan 6.1)', () => {
       control(rowFor('new file.md')!, 'Discard changes')?.click();
       await settle();
 
-      expect(host.notices).toEqual(['Discarded the changes to 1 file.', '2 files were left alone because they had changed in the meantime.']);
+      expect(host.notices).toEqual(['Discarded the changes to 1 file.', '2 files were left alone because they changed in the meantime or are waiting to be added.']);
     });
   });
 

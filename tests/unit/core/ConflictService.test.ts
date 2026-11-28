@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { conflictsOf } from '../../../src/core/conflicts/parseConflicts';
 import { ResolutionModel } from '../../../src/core/conflicts/ResolutionModel';
-import { ConflictsRemainError, FileChangedError, NotConflictedError, NothingWaitingError, OutsideOperationError } from '../../../src/core/services/ConflictService';
+import { ConflictsRemainError, EditedAfterResolvingError, FileChangedError, NotConflictedError, NothingWaitingError, OutsideOperationError } from '../../../src/core/services/ConflictService';
 import type { PullUi } from '../../../src/core/services/PullFlow';
 import { type GuardChoice, SwitchBlockedError } from '../../../src/core/services/SwitchFlow';
 import { commit, read, stashCount } from '../../helpers/branchHelpers';
@@ -518,8 +518,79 @@ describe('ConflictService: restoring parked changes that clash (functional plan 
     expect(f.store.getMergeState(ID)).toMatchObject({ context: 'parkedRestore', source: 'detected', mineLabel: 'main' });
     expect(f.store.getState(ID)?.parkedRestore).toMatchObject({ branch: 'main', files: ['README.md'] });
     await f.conflicts.resolveWhole(ID, 'README.md', 'mine');
-    expect((await f.conflicts.finish(ID)).kind).toBe('parkedRestore');
-    expect(stashCount(f)).toBe(0);
+    // Multi Git did not bring the parked copy back in this session, so Finish never drops it (see M2).
+    expect(await f.conflicts.finish(ID)).toEqual({ kind: 'parkedRestore', branch: 'main', stashKept: true });
+    expect(stashCount(f)).toBe(1);
+  });
+
+  it('M2: a restore that was only found afterwards never drops the parked copy: a stranded copy and a `stash pop` of the user\'s own stash in a terminal', async () => {
+    const f = await createChangesFixture();
+    await f.store.refreshSelected();
+    commit(f, 'a.md', 'base\n');
+    commit(f, 'p.md', 'base\n');
+    // The copy that Multi Git parked for main holds a.md and p.md, and was never brought back (it is stranded).
+    f.write('a.md', 'parked a\n');
+    f.write('p.md', 'parked p\n');
+    await f.parked.park(ID, 'main');
+    // The user has a stash of their own, made in a terminal, and pops it onto a newer a.md: it stops on a conflict in a.md.
+    f.write('a.md', 'from my own stash\n');
+    f.git('stash', 'push', '-m', 'my own stash');
+    commit(f, 'a.md', 'newer on the branch\n');
+    try {
+      f.git('stash', 'pop');
+    } catch {
+      // The pop stops on the conflict, as the terminal would show.
+    }
+    await f.store.refreshStatus(ID);
+    await until(() => f.store.getMergeState(ID)?.context === 'parkedRestore', 'the restore to be found');
+    expect(f.store.getMergeState(ID)).toMatchObject({ context: 'parkedRestore', source: 'detected' });
+
+    await f.conflicts.resolveWhole(ID, 'a.md', 'theirs');
+    const result = await f.conflicts.finish(ID);
+
+    expect(result).toEqual({ kind: 'parkedRestore', branch: 'main', stashKept: true });
+    expect(f.git('stash', 'list')).toContain('multi-git:park:main');
+    expect(f.store.getState(ID)?.parked.map((entry) => entry.branch)).toEqual(['main']);
+    expect(status(f)).not.toContain('UU');
+  });
+
+  it('M3: a rename in the parked changes and a rename of the same file on the branch are still found as the restore after a restart', async () => {
+    const f = await createChangesFixture();
+    await f.store.refreshSelected();
+    commit(f, 'old.md', 'line one\nline two\nline three\nline four\n');
+    f.git('mv', 'old.md', 'new.md');
+    await f.parked.park(ID, 'main');
+    f.git('mv', 'old.md', 'other.md');
+    f.git('commit', '-m', 'Rename old.md on the branch');
+    expect(await f.parked.restore(ID, 'main')).toMatchObject({ status: 'conflict' });
+    // After a restart nothing is remembered: the restore is worked out again from the parked copy.
+    f.store.clearMergeState(ID);
+
+    await f.store.refreshStatus(ID);
+    await until(() => f.store.getMergeState(ID)?.context !== 'external', 'the restore to be found');
+
+    expect(f.store.getMergeState(ID)).toMatchObject({ context: 'parkedRestore', source: 'detected' });
+    expect(f.store.getState(ID)?.parkedRestore).toMatchObject({ branch: 'main' });
+  });
+
+  it('M1: cancelling the restore after a resolved file was edited again lists the file, and with consent takes the restore back: a clean tree, the changes stay parked', async () => {
+    const f = await clashingRestore();
+    await f.conflicts.resolveWhole(ID, 'README.md', 'theirs');
+    // The settled file is changed once more: git refuses to take the restore back while that stands.
+    writeFileSync(join(f.dir, 'README.md'), '# edited again\n');
+
+    expect(await f.conflicts.editedAfterResolving(ID)).toEqual(['README.md']);
+    await expect(f.conflicts.cancel(ID)).rejects.toBeInstanceOf(EditedAfterResolvingError);
+    expect(read(f, 'README.md')).toBe('# edited again\n');
+    expect(stashCount(f)).toBe(1);
+
+    const result = await f.conflicts.cancel(ID, { discardEdits: true });
+
+    expect(result).toMatchObject({ kind: 'parkedRestore', branch: 'main' });
+    expect(status(f)).toBe('');
+    expect(read(f, 'README.md')).toBe('# committed since\n');
+    expect(stashCount(f)).toBe(1);
+    expect(f.store.getMergeState(ID)).toBeNull();
   });
 });
 

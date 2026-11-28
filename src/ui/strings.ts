@@ -485,7 +485,9 @@ export const STRINGS = {
       nothingToCommit: 'Nothing is staged, so there is nothing to commit.',
       discarded: (count: number): string => (count === 1 ? 'Discarded the changes to 1 file.' : `Discarded the changes to ${count} files.`),
       discardSkipped: (count: number): string =>
-        count === 1 ? '1 file was left alone because it had changed in the meantime.' : `${count} files were left alone because they had changed in the meantime.`,
+        count === 1
+          ? '1 file was left alone because it changed in the meantime or is waiting to be added.'
+          : `${count} files were left alone because they changed in the meantime or are waiting to be added.`,
       cannotOpen: 'Obsidian cannot open this file.',
     },
     confirmDiscard: {
@@ -616,7 +618,7 @@ export const STRINGS = {
       restoreClash: (files: readonly string[]): string => {
         const shown = files.slice(0, 5).join(', ');
         const list = files.length > 5 ? `${shown} and ${files.length - 5} more` : shown;
-        return `${files.length === 1 ? 'This new file in your parked changes already exists here' : 'These new files in your parked changes already exist here'}: ${list}. Move or rename ${files.length === 1 ? 'it' : 'them'}, then switch to another branch and back to bring your changes back.`;
+        return `${files.length === 1 ? 'This new file in your parked changes already exists here' : 'These new files in your parked changes already exist here'}: ${list}. First move or delete ${files.length === 1 ? 'it' : 'them'} and commit that change, so ${files.length === 1 ? 'it is' : 'they are'} not parked again. Then switch to another branch and back to bring your changes back.`;
       },
       olderParked: (branch: string, count: number): string =>
         count === 1
@@ -837,12 +839,13 @@ export const STRINGS = {
       parkedRestore: 'Take your parked changes away again. They stay parked.',
     },
     cancelConfirm: {
+      /** Added to the question when settled files were edited again: taking things back undoes those edits too (a merge and a restore alike). */
+      edited: (files: readonly string[]): string =>
+        ` You changed ${files.length === 1 ? 'this file' : 'these files'} after resolving ${files.length === 1 ? 'it' : 'them'}; cancelling undoes ${files.length === 1 ? 'that change' : 'those changes'} too: ${files.join(', ')}.`,
       merge: {
         title: 'Cancel the merge?',
         message: 'Undo the merge and return to how things were before. The decisions you made so far are lost.',
         bringsBackParked: ' The changes you had parked come back.',
-        edited: (files: readonly string[]): string =>
-          ` You changed ${files.length === 1 ? 'this file' : 'these files'} after resolving ${files.length === 1 ? 'it' : 'them'}; cancelling undoes ${files.length === 1 ? 'that change' : 'those changes'} too: ${files.join(', ')}.`,
         confirm: 'Cancel merge',
         keep: 'Keep merging',
       },
@@ -890,6 +893,8 @@ export const STRINGS = {
         `The merge is finished, but your parked changes on ${branch} could not be brought back yet. They are still parked. ${detail}`,
       finishedFollowUpFailed: (detail: string): string => `The merge is finished, but a follow-up step failed. ${detail}`,
       restoreFinished: (branch: string): string => `Your parked changes are back on ${branch} as normal changes.`,
+      restoreFinishedKept: (branch: string): string =>
+        `Your changes on ${branch} are normal changes now. Multi Git did not bring the parked copy back itself, so the parked copy is still parked: it is not deleted. Switching away and back brings it again.`,
       finishFailed: (detail: string): string => `Could not finish. ${detail}`,
       cancelled: 'The merge was cancelled. Everything is back as it was before.',
       cancelledRestored: (branch: string): string => `The merge was cancelled and your parked changes are back on ${branch}.`,

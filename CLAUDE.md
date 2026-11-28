@@ -4,7 +4,7 @@ A desktop-only Obsidian plugin that finds every git repository in a vault (vault
 
 ## Current milestone
 
-**M9 (polish): done. Next: final phase (clean install, dedicated verification, release candidate).** Update this line at the end of every milestone.
+**All milestones M0 to M9 and the final phase are done: release candidate 0.1.0.** Remaining work is the human checks in `dev/manual-test-checklist.md` and the known issues in `dev/progress.md`. Update this line at the end of every milestone.
 
 ## How the build runs
 

@@ -23,7 +23,7 @@ Maintained by the orchestrator. One entry per milestone, newest at the bottom. T
 | M7 Reviews | done |
 | M8 History graph | done |
 | M9 Polish | done |
-| Final phase | in progress (verification found defects, fix rounds A and B running) |
+| Final phase | done (release candidate 0.1.0) |
 
 ## Known issues
 
@@ -140,4 +140,11 @@ None yet.
   - Round B (conflicts, repo disappearance, review checkout, wording): F5 a terminal cherry-pick or revert can be classified as a parked restore and Finish drops the stash; F11 resolver save overwrites a file changed on disk; F12 Cancel fails after a resolved file is edited again; F13 external rebase conflict shows Mine and Theirs inverted; F16 commit without a git identity gives a dead-end message; C1 selected repo that disappears is not rescanned automatically (FP 4.3); C2 "Check out to test" leaves a stale local copy; F17 wording ("HEAD", "clean tree", "next commit").
 - Minor findings left as known issues: F6 cancel of a parked restore removes a pre-existing empty folder; F7 no per-repo re-entrancy guard in SwitchFlow (misfiled park under a double run, nothing lost); F9 parked changes made on a detached HEAD cannot be restored from the UI; F10 "Commit first" stages everything and Cancel leaves it staged; DiffService revs are not validated; image side-by-side preview for binary diffs not built; dropdown dirty dot and colours for never-selected repos; status bar repo not refreshed by vault events unless selected; tests missing for sidebar-visible refresh and for excluded-folder or depth rescans; `main.ts` and `HistoryPanel.ts` are about 640 lines.
 - After both fix rounds: re-run the gate, ask the safety verifier to re-run its reproductions against the fixed code, then finalise the checklist, generate the test vault and commit "Release candidate 0.1.0".
+
+### Final phase outcome
+- Fix round A (commit 8f94cc3): F1, F2, F3, F4, F8, F15. Fix round B (commit a1847fb): F5, F11, F12, F13, F16, C1, C2, F17. Round C (release candidate commit): M1 to M6 leftovers from the re-verification (stash never dropped for a restore that was only detected, rename-aware stash comparison, cancel of a restore after re-editing, pull of a branch named like a tag, 8 second limit when inspecting the shared copy, two wording fixes).
+- Re-verification by the safety verifier against HEAD a1847fb: PASS, every original reproduction fixed, no regression above minor.
+- Final gate (orchestrator run): typecheck, lint (zero warnings), 91 test files with 1575 tests, production build, safety check all green; `npm ci` clean install earlier in the phase gave 0 vulnerabilities. Performance targets met by a wide margin (see M9).
+- Test vault generated at `test-vault/` (remotes in `test-vault-remotes/`, both git-ignored) with the release build installed in `test-vault/.obsidian/plugins/multi-git/`.
+- Remaining known issues (all minor): deleting a branch from the Branches tab while it holds parked changes strands them (the dialog warns); cancelling a parked-restore conflict can remove a pre-existing empty folder; concurrent switch runs could misfile parked work (nothing lost, modal overlay makes it unlikely); parked changes made on a detached HEAD cannot be restored from the UI; "Commit first" stages everything and Cancel leaves it staged; image side-by-side preview for binary diffs is not built; dropdown dirty dot and colours for repos never selected; the status bar repo is only refreshed on vault events when it is the selected repo; a terminal `stash pop` whose files overlap a stranded Multi Git entry is still read as a restore (accepted heuristic, the stash is now kept); merge flow state is in memory only (after a restart push and delete steps do not continue); `main.ts` and `HistoryPanel.ts` are about 640 lines.
 

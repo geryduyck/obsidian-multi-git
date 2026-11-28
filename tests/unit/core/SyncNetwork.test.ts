@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GitRunner } from '../../../src/core/git/GitRunner';
 import { sandboxRunnerConfig } from '../../helpers/fakeGit';
-import { createSandbox, setIdentity } from '../../helpers/gitFixtures';
+import { commitFile, createSandbox, setIdentity } from '../../helpers/gitFixtures';
 import { createSyncFixture, startServer, until } from '../../helpers/syncFixture';
 
 const ID = 'project';
@@ -127,6 +127,39 @@ describe('a remote that never answers (functional plan 8: cancel after 60 second
       expect(f.store.context(ID)?.queue.busy).toBe(false);
       expect(f.store.getState(ID)?.busyLabel).toBeNull();
       await expect(f.sync.pull(ID)).rejects.toMatchObject({ kind: 'timeout' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('M4: looking at the shared copy for the delete dialog gives up after a short silence: it counts as unreadable, the queue is free and the delete keeps the shared copy', async () => {
+    const server = await startServer(() => undefined);
+    try {
+      // The real limit is eight seconds; the test injects a small one. The default (the long silence limit) would end after 60 seconds.
+      const f = await createSyncFixture({ inspectTimeoutMs: 400 });
+      const { sandbox, author } = f.collab;
+      sandbox.git(author.dir, 'switch', '-c', 'feature/x');
+      commitFile(sandbox, author.dir, 'x.md', 'x\n', 'Colleague adds x');
+      sandbox.git(author.dir, 'push', '-u', 'origin', 'feature/x');
+      f.git('fetch', 'origin');
+      f.git('switch', '--track', '-c', 'feature/x', 'origin/feature/x');
+      f.git('switch', 'main');
+      await f.store.refreshBranches(ID);
+      f.git('remote', 'set-url', 'origin', `${server.url}/team/repo.git`);
+      const started = Date.now();
+
+      const plan = await f.branches.describeDelete(ID, 'feature/x');
+
+      expect(Date.now() - started).toBeLessThan(15_000);
+      expect(server.requests).toBeGreaterThan(0);
+      // Not looked at: no number to show, and the dialog does not offer to delete it.
+      expect(plan.remoteBranch).toEqual({ remote: 'origin', name: 'feature/x', notInDefault: null });
+      expect(f.store.context(ID)?.queue.busy).toBe(false);
+
+      const result = await f.branches.delete(ID, 'feature/x', { discardUnmerged: true, deleteRemote: true });
+
+      expect(result).toMatchObject({ remoteDeleted: false, remoteKept: 'unreadable' });
+      expect(f.git('branch', '--list', 'feature/x')).toBe('');
     } finally {
       await server.close();
     }

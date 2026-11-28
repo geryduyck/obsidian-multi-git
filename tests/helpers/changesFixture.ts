@@ -62,6 +62,8 @@ export interface FixtureOptions {
   commits?: boolean;
   /** Hook that runs before an operation reads or changes files (the "save open notes" step). */
   beforeWorkingTreeChange?: (repo: RepoInfo) => Promise<void>;
+  /** How long a look at the shared copy (the delete dialog) may stay silent. Default: the real limit of the branch service. */
+  inspectTimeoutMs?: number;
   sandbox?: Sandbox;
 }
 
@@ -138,6 +140,7 @@ export async function createChangesFixture(options: FixtureOptions = {}): Promis
     beforeWorkingTreeChange,
     parked,
     colours,
+    inspectTimeoutMs: options.inspectTimeoutMs,
   });
   services.branches = branches;
   const writes: string[] = [];

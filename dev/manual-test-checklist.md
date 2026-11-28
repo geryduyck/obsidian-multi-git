@@ -1,132 +1,86 @@
 # Multi Git: manual test checklist
 
-Checks that only a human can do in Obsidian. Items are appended per milestone during the build and ordered and finalised in the final phase.
+Everything here needs a human in Obsidian. The automated suite (1568 tests) covers the git behaviour, so this list is about look and feel, real Obsidian behaviour and wording for non-technical users. Work through it in order, about 45 minutes.
 
-## Collected per milestone
+## 0. Setup
 
-### M0
+1. The test vault already exists at `obsidian-multi-git/test-vault` (remotes and a colleague clone in `obsidian-multi-git/test-vault-remotes/`), with the built plugin installed. To recreate it: `node scripts/make-test-vault.mjs <dir>`, then `MGIT_TEST_VAULT=<dir> npm run dev`.
+2. In Obsidian choose "Open folder as vault", pick `test-vault`, turn off restricted mode and enable Multi Git.
 
-- Create a test vault with `node scripts/make-test-vault.mjs <dir>`, open it in Obsidian ("Open folder as vault") and switch off restricted mode (community plugins).
-- Run `MGIT_TEST_VAULT=<dir> npm run dev`, enable Multi Git, check the `git-branch` ribbon icon appears.
-- Click the icon: "Multi Git" opens in the right sidebar with the placeholder text. Running "Open Multi Git" from the command palette again reuses the same tab.
-- The view returns after restarting Obsidian; disabling the plugin does not break the layout.
-- Settings, Community plugins, Multi Git shows the placeholder row.
-- Light and dark themes: the placeholder text is muted and legible.
+What the vault contains:
 
-### M1
+| Repository | Ready-made situation |
+|---|---|
+| `project-alpha` | One local commit that conflicts with the colleague's pushed change, so a Pull conflicts. Also holds a nested repo that must be ignored. |
+| `clients/project-beta` | News on main on the remote, plus a review branch from the colleague that you have not fetched yet. |
+| `archive/2024/project-gamma` | One modified and one untracked file. |
 
-- Open a vault with several repos: repo dropdown shows colour dot, name, muted path, branch and dirty dot; opaque popover over the tabs; light and dark themes.
-- Resize the sidebar below 300 px: tab and sync labels become icon-only, names on hover.
-- Keyboard only: Tab to the chip, Down opens, arrows/Home/End move, Enter picks, Escape returns focus. With more than 7 repos the filter field takes focus.
-- Start Obsidian from the Dock (not a terminal): git is still found. Set a wrong git path in Settings and press Test.
-- Settings: folder row only in single mode, exclusions text area, depth validation, git row with status line.
-- States: git missing, vault root is a repo ("Switch to single mode"), single path not a repo, no repos found (Rescan), selected repo folder deleted then Rescan shows a notice.
-- Overflow menu: Rescan, Open repository folder in the file manager, Settings. Command palette "Rescan repositories" shows "Found N repositories". Last selected repo and tab survive a restart.
+## 1. Load and repository selection
 
-### M2
+- The `git-branch` ribbon icon opens "Multi Git" in the right sidebar. Running "Open Multi Git" again reuses the same tab. The view returns after restarting Obsidian.
+- The repo dropdown lists three repos (not the nested one), each with a colour dot, name, muted path, branch and a dirty dot on gamma. The popover is opaque, works with the keyboard (arrows, Home, End, Enter, Escape) and focus returns to the chip.
+- Start Obsidian from the Dock, not a terminal: git is still found. Set a wrong git path in Settings and press Test: a clear message appears.
+- Try each state: git missing, a `git init` in the vault root ("Switch to single mode"), a single-mode path that is not a repo, all repos excluded ("No repositories found"), and deleting or renaming the selected repo folder in the file explorer (within about a second the sidebar switches to another repo with a notice).
+- Overflow menu: Rescan, Open repository folder in the file manager, Settings. The command "Rescan repositories" shows "Found N repositories".
 
-- Changes tab: row hover and focus actions in light and dark themes; commit box stays pinned while the list scrolls in a narrow sidebar.
-- Click a row: diff opens in a main-area tab (height, scrolling, read-only, readable in both themes, collapsed unchanged lines); the next click reuses the same tab.
+## 2. Changes (use project-gamma)
+
+- Row hover and focus actions look right. Stage, Unstage and Open file work. Clicking a row opens a side-by-side diff in the main area (read-only, readable, long unchanged stretches folded); the next click reuses the same tab.
+- Commit with Cmd/Ctrl+Enter. "Stage all and commit" asks once. On main the warning "You are about to commit directly on main" shows with "Create a branch instead".
 - Discard a modified note and an untracked note: open notes are saved first, Obsidian shows the restored content or the removed file without a reload.
-- Commit (Cmd/Ctrl+Enter), check the lists refresh. "Stage all and commit" asks once.
-- Commit or switch branch in a terminal, then focus the Obsidian window: the lists and chip update. Edit and save a note: the Changes list updates after about half a second.
-- Settings toggles (confirm before discarding, ask before stage all and commit) work. Confirm dialog: focus starts on Cancel for destructive actions, Escape and Enter behave.
-- "Open file" on non-note files (PDF, image).
+- A commit or branch switch made in a terminal shows up when the window regains focus. Editing and saving a note updates the list after about half a second.
 
-### M3
+## 3. Branches and parked changes
 
-- Open notes follow a branch switch: after switching, parking or restoring, notes that exist on both branches change in place; notes that exist only on the other branch disappear; an open note with unsaved typing is saved before the switch.
-- Branch chip popover in light and dark themes (opaque, search, arrows, Escape, colour dot). Disabled "Merge into main" and "Request review" show tooltips (the tooltip relies on `MenuItem.dom`, not in the public typings).
-- Row menu on the ellipsis button and on right click; colour swatches and name-validation messages in the dialogs.
-- "Commit first" flow: changes pre-staged, commit box focused, banner "After you commit, Multi Git switches to ...", then the switch continues. "Cancel the switch" works.
-- Status bar item follows the active note's repository, shows the coloured branch, click opens the sidebar.
-- File explorer folder menu: "Multi Git: new branch here" selects that folder's repo first; "Multi Git: show in Multi Git".
-- Command palette: Commit, New branch, Switch branch (search modal).
-- Settings: palette textarea, "main branch per repository" lines.
-- A parked-changes restore that conflicts shows the notice, the Conflicts group in the Changes tab and the parked icon on the branch.
-- With a real remote: "Check out" a remote branch, delete the remote branch, rename a branch that has an upstream.
-- A branch created or switched in a terminal shows up when the window regains focus.
+- Create a branch from the Branches tab, the chip, "Create a branch instead", the command palette and the folder menu "Multi Git: new branch here". Your uncommitted changes move along, as the dialog says.
+- Make uncommitted changes, switch branch: the dialog offers Commit first, Park changes and switch, Cancel. After parking, switching back restores them with a notice. "Commit first" shows "After you commit, Multi Git switches to ..." and continues by itself.
+- Open notes follow a branch switch: notes on both branches change in place, notes only on the other branch disappear, and an unsaved note is saved first.
+- Rename, change colour (applies everywhere), delete (warns about save points not in main; main and the current branch cannot be deleted).
+- Status bar item follows the active note's repo with a coloured branch name; click opens the sidebar.
 
-### M4
+## 4. Sync (use project-beta)
 
-- Spinner on the sync button turns; after 60 s of silence (use a black-hole remote address) the button turns into "Cancel" and cancelling works. Buttons look right in light and dark themes, branch chip and counters share one row at a narrow sidebar width.
-- Notices with buttons (Pull, Show details) display and dismiss; the details dialog selects and copies.
-- Real credentials: a private HTTPS remote with no stored credentials gives the friendly message and no window. Check Git Credential Manager and an ssh key via `core.sshCommand`.
-- Pull with unsaved edits in an open note: the guard dialog, then the note updates after "Park changes and pull".
-- Pull conflict: the Conflicts group appears and Pull stays disabled until it is resolved.
-- Fetch, Pull and Push commands in the command palette. Ahead/behind tooltip shows "fetched N minutes ago", also after a fetch made in a terminal.
+- Fetch shows incoming counts and "fetched N minutes ago" in the tooltip; Pull brings in main; Push sets the upstream on a first push. Spinners turn and look right in both themes.
+- A black-hole remote address: after 60 seconds of silence the button becomes "Cancel" and works.
+- A private HTTPS remote without stored credentials gives the friendly message and no password window. A rejected push shows "Someone else pushed first" with a Pull button (only when the pushed branch is the current one).
+- Pull with unsaved edits in an open note: the dialog, then the note updates after "Park changes and pull".
 
-### M5 (judge the wording as a non-technical user)
+## 5. Conflicts (use project-alpha, judge the wording as a non-technical user)
 
-- Pull conflict in the test vault: banner wording and progress, light and dark themes. The Changes tab shows the banner by itself; the other tabs show a slim strip with "Show conflicts".
-- Resolver: card columns (stacked below about 520 px), word highlighting, folding of long unchanged text, Edit text area, bulk buttons, "Save and mark resolved". An open note updates in the editor after a per-section save.
-- Open a conflicted note in the normal editor: notice with "Resolve with Multi Git".
-- Image conflict: both pictures show. Deleted on one side: "Keep the file" / "Delete the file".
-- Finish with an edited message. Cancel merge: the confirmation lists the files and the repo returns to how it was.
-- Parked-changes restore conflict: Finish (changes come back as normal changes), Cancel (new files removed, changes stay parked).
-- Merge started in a terminal: the banner appears after the window regains focus.
-- Cancel of a park-and-pull brings the parked changes back.
+- Press Pull in alpha. The banner appears by itself with plain wording ("... files need your decision"), a progress line and the quick actions Keep mine, Use theirs, Decide per section, each with a tooltip that spells out which side is which. Other tabs show a slim "Show conflicts" strip.
+- Open the resolver: two columns per section with word highlighting, Keep mine, Use theirs, Keep both, Edit, bulk buttons, "Save and mark resolved" enabled only when all sections are decided. Opening the conflicted note in the normal editor offers "Resolve with Multi Git".
+- Finish merge with an edited message, and in another run Cancel merge (the confirmation lists the files and the repo returns to how it was).
+- Edit the note in the editor while the resolver is open, then Save in the resolver: nothing is overwritten and a note explains.
+- Image conflict shows both pictures. Deleted on one side offers "Keep the file" or "Delete the file".
+- A parked-changes restore that conflicts: Finish (changes come back as normal changes) and Cancel (new files removed, changes stay parked).
+- Merge started in a terminal: the banner appears after the window regains focus. A rebase or cherry-pick started in a terminal lists the files with a note and no buttons.
 
-### M6
+## 6. Merge into main
 
-- Merge dialog in light and dark themes: radios, squash message toggling, checkbox layout, focus order, Enter and Escape.
-- Merge from the row menu of a branch you are not on: file tree and open notes follow the switch to main.
-- "Commit first" path: the commit box line "After you commit, Multi Git merges X into the main branch." and the automatic continuation after the commit.
-- Squash conflict in the banner: editable message box, Finish and Cancel, notices that follow. Merge-commit conflict that resumes with push and delete.
-- Rejected push shows "Someone else pushed first" with a Pull button. "Pull main first?" appears with a real fetched remote.
-- Remote branch delete with real credentials.
-- Command "Merge current branch into main" on main, on a detached HEAD and on a feature branch.
-- Wording of the several notices after one merge (merged, pushed, deleted, restored): is it too noisy?
+- Merge dialog (row menu, chip, command "Merge current branch into main"): counts, merge commit or squash with a prefilled message, "Push main", "Delete branch". Check light and dark themes, focus order, Enter and Escape.
+- "Pull main first?" appears when main is behind. A merge conflict resumes with push and delete after Finish. A rejected push keeps the local merge and offers Pull.
+- "Park changes and merge" with "Delete branch" keeps the branch and says why. The several notices after one merge are not too noisy.
 
-### M7
+## 7. Reviews (use project-beta with a real second clone)
 
-- Reviews tab with a real remote and a second clone: Incoming, Outgoing and collapsed Approved groups, status badges, tab badge count; light and dark themes; width below 300 px. "Last fetched" text and the Fetch spinner.
-- "View changes" inline: each file opens the diff in the main area (left = where the branch started, right = the branch on the shared copy), including a renamed and a deleted file.
-- "Check out to test" with a dirty working tree (guard dialog); the file tree follows the switch.
-- "Request changes" without a checkout; the author sees the feedback after a fetch and the status becomes Updated after a push.
-- Approve dialog wording ("Approve ..." and "Approve and merge"); squash ticks "Delete branch" automatically; unticking keeps the branch under Approved. Cancelling the dialog or the conflict banner after approving: check the "stays approved" notice wording.
-- "Request review" from the row menu (also for a branch you are not on), the chip and the command palette; with staged files confirm they are not in the note.
-- Missing `user.email` message; no-remote state; real credentials when pushing a note over HTTPS or ssh.
+- After a fetch the colleague's branch appears under Incoming with author, counts and a status badge; the tab badge counts incoming branches. Outgoing and a collapsed Approved group work. "Last fetched" ages by itself after a minute.
+- View changes: commits and notes in order, each file opens a diff (left where the branch started, right the branch), including a renamed and a deleted file.
+- Check out to test with a dirty tree (guard dialog) and on a copy that is behind (fast-forwarded or a clear message).
+- Request changes without a checkout; the author sees the feedback and "Changes requested" after a fetch, then "Updated" after a push. Request review from the row menu, the chip and the command palette (staged files never end up in the note).
+- Approve: dialog wording ("Approve and merge"), squash ticks "Delete branch", cancelling afterwards says the approval stays.
 
-### M8
+## 8. History
 
-- History tab in light and dark themes: lane lines and neutral main, chip colours, HEAD marker, review ring. The 28 px row height and the lane alignment of the graph cell look right.
-- Narrow sidebar: author hides below 380 px container width; long branch names and many chips fold to "+n".
-- Scroll a real repo with thousands of commits: smooth scrolling, the next page loads before the end, "start of the history" footer. A tab hidden and shown again keeps its scroll position.
-- Details panel docking (55% max height), Escape and focus return, the keyboard menu key opens the context menu.
-- "Create branch from here": commit preselected, uncommitted changes carry along, a clash shows the failure notice. "Copy commit hash" reaches the real clipboard.
-- A file in the details opens the diff tab (merge, root, rename, binary commits).
-- Review notes from a second clone show the icon and label.
-- A fetch, commit or switch outside Obsidian refreshes the list and keeps the selected commit. Tags created in a terminal appear after the next reload.
-- Settings: History page size row.
+- Graph lanes, colours, merge and fork lines, ref chips (local in colour, remote muted, tags, HEAD marker) and the review icon look right in light and dark themes. Check a repo with thousands of commits: smooth scrolling, next page loads before the end, "start of the history" footer, scroll position kept when the tab is hidden and shown.
+- Filter All branches or Current branch only. Details panel (Escape closes, focus returns, files open diffs). "Create branch from here" and "Copy commit hash" (reaches the real clipboard).
+- A fetch, commit or switch outside Obsidian refreshes the list and keeps the selected commit.
 
-### M9
+## 9. Accessibility, themes and settings
 
-- Screen reader (VoiceOver): tabs, popovers and dialogs (arrow keys, Escape, focus return, Tab and Shift+Tab stay inside a dialog); notices are read once; a pull or fetch over 1.5 s is announced once; panel failures are read as alerts.
-- Light and dark themes: muted text contrast and visible focus rings, including the status bar item.
-- Narrow sidebar (about 200 to 300 px): no horizontal scroll, labels collapse to icons.
-- Reduced motion (OS setting): the sync button icon does not rotate.
-- Reviews tab: "Last fetched" ages by itself after a minute. A rejected push of a review branch shows no "Pull" button when you are on another branch.
-- Pop-out window: popovers and announcements still work.
-- Release: `npm run release`, copy `release/multi-git/` into a real vault and enable it.
+- VoiceOver: tabs, popovers and dialogs (arrows, Escape, focus return, Tab stays inside a dialog); notices are read once; a pull or fetch over 1.5 seconds is announced once; panel failures are read as alerts.
+- Light and dark themes: muted text contrast and visible focus rings (including the status bar item). Sidebar width 200 to 300 px: no horizontal scroll, labels collapse to icons. Reduced motion (macOS setting): the sync icon does not rotate. A pop-out window still works.
+- Settings: mode, single path, exclusions, depth, git path with Test, remote name, main branch per repository, palette, the two confirmation toggles and history page size all save and take effect.
 
-### Fix round A (final phase)
+## 10. Release install
 
-- Delete a branch whose shared copy has colleague commits: the dialog names the count; ticking the shared-copy box is the consent. Offline: no shared-copy tick box, with a sentence explaining why.
-- Merge with "Delete branch" plus "Also delete from the shared copy" while a colleague pushes during the dialog: branch deleted locally, shared copy kept, notice. Same for Approve with a late fix by the author.
-- "Park changes and merge" plus "Delete branch": the branch stays; switching back restores the parked work.
-- Park an untracked file, then get a same-named file on the branch (pull or commit): the notice names the files; move them, switch away and back, it restores.
-- Restore with a local edit overlapping a stashed file: no stray new files remain and the notice quotes git. Two parked sets for one branch: the notice mentions the earlier one.
-- A branch and a tag with the same name: push, merge and the status head all work.
-
-### Fix round B (final phase)
-
-- Start a rebase with a conflict in a terminal: the banner lists the files with a note and no buttons; an open resolver shows only the message; opening the note does not offer "Resolve with Multi Git".
-- Park changes on main, cherry-pick a conflicting commit in a terminal: no "Restoring your parked changes" banner, and the parked entry is still on the Branches tab afterwards.
-- With the resolver open, edit and save the same note in the editor, then press Save: nothing is overwritten, and a note and notice explain, with unchanged decisions kept.
-- Resolve a file, edit it again, press Cancel merge (merge commit and squash): the confirmation lists the file; after confirming the merge is undone.
-- On a machine without a git identity: commit, Finish, merge, squash and pull-merge messages tell you to set your name and email.
-- Move or delete the selected repo folder in Finder, and rename it in the file explorer: within about a second the sidebar switches to the first repo with a notice.
-- "Check out to test" on a behind, a diverged and an up-to-date local copy: check the notices.
-- Wording: "You are here" chip, merge dialog, Staged tooltips.
-
+- `npm run release`, copy `release/multi-git/` (`main.js`, `manifest.json`, `styles.css`) into a real vault at `.obsidian/plugins/multi-git/`, enable it and repeat section 1.

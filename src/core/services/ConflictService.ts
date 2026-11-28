@@ -7,6 +7,7 @@ import { conflictsOf, normaliseLineBreaks, parseConflicts, type Segment } from '
 import { GitError } from '../git/errors';
 import { readGitDir } from '../git/fetchHead';
 import type { GitCommandRunner } from '../git/GitRunner';
+import { parseNameStatus } from '../git/nameStatus';
 import { parseStashList, STASH_LIST_ARGS } from '../git/stashParser';
 import type { RepoStore } from '../repo/RepoStore';
 import { resolveInsideRepo } from '../repo/safePath';
@@ -112,7 +113,8 @@ export interface ConflictServiceOptions {
 
 export type FinishResult =
   | { kind: 'merge'; sha: string; followUp: MergeFollowUp | null; followUpError: string | null }
-  | { kind: 'parkedRestore'; branch: string };
+  /** `stashKept`: the parked copy was not dropped, because Multi Git did not bring it back itself (the restore was only found, not started here). */
+  | { kind: 'parkedRestore'; branch: string; stashKept?: true };
 
 export type CancelResult =
   | { kind: 'merge'; followUp: MergeFollowUp | null; followUpError: string | null }
@@ -386,17 +388,20 @@ export class ConflictService {
     if (restore !== null || merge?.context === 'parkedRestore') {
       if (restore === null) throw new NothingWaitingError();
       const files = unique([...restore.files, ...(merge?.files ?? [])]);
+      // The parked copy is only dropped for a restore that Multi Git started: one that was found afterwards (after a restart, or next to a
+      // `stash pop` made in a terminal) may not have applied this copy at all, and a dropped copy is gone for good.
+      const startedHere = merge?.source === 'started';
       await this.run(repoId, this.options.labels.finish, async ({ runner, repo }) => {
         await this.options.beforeWorkingTreeChange?.(repo);
         const { conflicted } = await new StatusService(runner).read();
         if (conflicted.length > 0) throw new ConflictsRemainError(conflicted.map((file) => file.path));
         // The resolved files were staged one by one: they go back to being plain changes, like any other edit.
         for (const path of files) await runner.raw([LITERAL, 'restore', '--staged', '--', path]).catch(() => undefined);
-        const stash = (await this.listStashes(runner)).find((entry) => entry.sha === restore.sha);
+        const stash = startedHere ? (await this.listStashes(runner)).find((entry) => entry.sha === restore.sha) : undefined;
         if (stash) await runner.raw(['stash', 'drop', stash.ref]);
       });
       store.clearMergeState(repoId);
-      return { kind: 'parkedRestore', branch: restore.branch };
+      return { kind: 'parkedRestore', branch: restore.branch, ...(startedHere ? {} : { stashKept: true as const }) };
     }
 
     if (merge?.squash) return this.finishSquash(repoId, merge, merge.squash.message, options.message);
@@ -439,7 +444,8 @@ export class ConflictService {
   /**
    * Takes back what waits for the user. A merge or pull is undone: the repository goes back to how it was before. Restored
    * parked changes are taken away again (the branch goes back to its committed state) and stay parked. Settled files that were edited
-   * again are only thrown back to their settled state with `discardEdits`, otherwise `EditedAfterResolvingError` lists them.
+   * again are only thrown back to their settled state with `discardEdits`, otherwise `EditedAfterResolvingError` lists them (git would
+   * refuse to take anything back while they stand, for a merge, a squash and a restore alike).
    */
   async cancel(repoId: string, options: CancelOptions = {}): Promise<CancelResult> {
     const { store } = this.options;
@@ -451,6 +457,7 @@ export class ConflictService {
       if (restore === null) throw new NothingWaitingError();
       const removed = await this.run(repoId, this.options.labels.cancel, async ({ runner, repo }) => {
         await this.options.beforeWorkingTreeChange?.(repo);
+        await this.makeRoomForAbort(runner, options);
         return this.takeBackRestore(runner, repo, restore.sha);
       });
       store.clearMergeState(repoId);
@@ -508,15 +515,23 @@ export class ConflictService {
    * else. Answers false when git cannot say, so a doubtful case is never taken for a restore.
    */
   private async stashHolds(runner: GitCommandRunner, sha: string, paths: readonly string[]): Promise<boolean> {
-    const changed = (await this.quiet(runner, ['diff', '--name-only', '-z', `${sha}^1`, sha], false)).split('\0').filter(Boolean);
+    // Without rename detection a moved file counts under both of its names: a rename in the parked changes clashes under either.
+    const changed = (await this.quiet(runner, ['diff', '--name-only', '--no-renames', '-z', `${sha}^1`, sha], false)).split('\0').filter(Boolean);
     const held = new Set([...changed, ...(await stashUntrackedFiles(runner, sha))]);
+    // The branch may have moved a file that the parked changes hold: the clash then shows up under the new name as well.
+    const moved = parseNameStatus(await this.quiet(runner, ['diff', '--name-status', '-z', '-M', `${sha}^1`, 'HEAD'], false));
+    for (const file of moved) if (file.originalPath !== null && held.has(file.originalPath)) held.add(file.path);
     return paths.length > 0 && paths.every((path) => held.has(path));
   }
 
   /** The files of the merge that were edited again since git staged them: the ones that make `merge --abort` and `reset --merge` stop. */
   private async editedStagedFiles(runner: GitCommandRunner): Promise<string[]> {
     const names = async (args: readonly string[]): Promise<string[]> => (await this.quiet(runner, args, false)).split('\0').filter(Boolean);
-    const [edited, staged, status] = await Promise.all([names(['diff', '--name-only', '-z']), names(['diff', '--cached', '--name-only', '-z']), new StatusService(runner).read()]);
+    const [edited, staged, status] = await Promise.all([
+      names(['diff', '--name-only', '--no-renames', '-z']),
+      names(['diff', '--cached', '--name-only', '--no-renames', '-z']),
+      new StatusService(runner).read(),
+    ]);
     const inIndex = new Set(staged);
     // A file that still is in conflict is not "settled": taking the merge back handles it.
     const unsettled = new Set(status.conflicted.map((file) => file.path));

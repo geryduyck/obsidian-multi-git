@@ -237,6 +237,25 @@ describe('SyncService.pull (functional plan 8: Pull)', () => {
     expect(read(f, 'x.md')).toBe('x\n');
   });
 
+  it('M5a: pulls the branch, not a tag that has the same name, when the branch has no upstream yet', async () => {
+    const f = await setup();
+    const { sandbox, author } = f.collab;
+    // The shared copy has a branch "v2" with a new commit, and a tag "v2" on the older commit: the bare name is ambiguous.
+    sandbox.git(author.dir, 'switch', '-c', 'v2');
+    sandbox.git(author.dir, 'tag', 'v2', 'main');
+    const colleague = commitFile(sandbox, author.dir, 'x.md', 'x\n', 'Colleague adds x');
+    sandbox.git(author.dir, 'push', 'origin', 'refs/heads/v2:refs/heads/v2', 'refs/tags/v2:refs/tags/v2');
+    f.git('fetch', '--tags', 'origin');
+    f.git('switch', '--no-track', '-c', 'v2', 'main');
+    await f.store.refreshSelected();
+    expect(status(f)?.branch.upstream).toBeNull();
+
+    expect(await f.sync.pull(ID)).toEqual({ status: 'updated' });
+
+    expect(f.git('rev-parse', 'HEAD')).toBe(colleague);
+    expect(read(f, 'x.md')).toBe('x\n');
+  });
+
   it('says the branch is not on the shared copy yet (kind noUpstream) when the remote has no branch of that name', async () => {
     const f = await setup();
     f.git('switch', '-c', 'only-here');

@@ -214,8 +214,9 @@ export class SyncService {
       }
 
       const args = ['pull', '--no-rebase', '--no-edit'];
-      // Without an upstream git does not know what to merge: say which branch of the remote it is.
-      if (head.upstream === null) args.push(ctx.remote, head.branch);
+      // Without an upstream git does not know what to merge: say which branch of the remote it is. The full name: a tag that is called
+      // like the branch would otherwise be pulled instead of the branch.
+      if (head.upstream === null) args.push(ctx.remote, `refs/heads/${head.branch}`);
 
       let failure: Error | null = null;
       try {

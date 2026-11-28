@@ -32,9 +32,9 @@ describe('plain-language branch errors', () => {
 
   it('names the files that stand in the way of parked changes, with the next step, and says what git said otherwise', () => {
     expect(describeRestoreFailure({ message: 'x', clash: ['a.md'] })).toBe(
-      'This new file in your parked changes already exists here: a.md. Move or rename it, then switch to another branch and back to bring your changes back.',
+      'This new file in your parked changes already exists here: a.md. First move or delete it and commit that change, so it is not parked again. Then switch to another branch and back to bring your changes back.',
     );
-    expect(describeRestoreFailure({ message: 'x', clash: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md', 'g.md'] })).toContain('a.md, b.md, c.md, d.md, e.md and 2 more. Move or rename them');
+    expect(describeRestoreFailure({ message: 'x', clash: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md', 'f.md', 'g.md'] })).toContain('a.md, b.md, c.md, d.md, e.md and 2 more. First move or delete them and commit that change, so they are not parked again');
     expect(describeRestoreFailure({ message: 'Your local changes would be overwritten by merge: a.md.' })).toBe('Your local changes would be overwritten by merge: a.md.');
   });
 

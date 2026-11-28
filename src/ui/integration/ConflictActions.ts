@@ -76,11 +76,11 @@ export class ConflictActions implements ConflictsApi {
     const state = store.getMergeState(repoId);
     const labels = describeMerge(state, store.getState(repoId)?.status?.branch.head ?? null);
     const question = labels.cancelConfirm(state?.restoresParked ?? state?.onCancelled !== undefined);
-    // Settled files that were edited again: git cannot take the merge back until those edits are undone, so the user is told before it happens.
-    const edited = labels.restore ? [] : await conflicts.editedAfterResolving(repoId).catch(() => []);
+    // Settled files that were edited again: git cannot take a merge or a restore back until those edits are undone, so the user is told before it happens.
+    const edited = await conflicts.editedAfterResolving(repoId).catch(() => []);
     const answer = await confirm({
       title: question.title,
-      message: edited.length > 0 ? question.message + text.cancelConfirm.merge.edited(edited) : question.message,
+      message: edited.length > 0 ? question.message + text.cancelConfirm.edited(edited) : question.message,
       items: state?.files,
       confirmLabel: question.confirmLabel,
       cancelLabel: question.cancelLabel,
@@ -121,7 +121,7 @@ export class ConflictActions implements ConflictsApi {
   private reportFinish(repoId: string, result: FinishResult): void {
     const { notify } = this.deps;
     if (result.kind === 'parkedRestore') {
-      notify(text.notices.restoreFinished(result.branch));
+      notify(result.stashKept ? text.notices.restoreFinishedKept(result.branch) : text.notices.restoreFinished(result.branch));
       return;
     }
     // A merge into main goes on by itself (push, delete): its own report says how it ended.

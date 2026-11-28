@@ -196,6 +196,28 @@ describe('ConflictActions: the dialogs and notices around the conflict service',
     expect(cancelOptions[1]).toEqual({ discardEdits: false });
   });
 
+  it('M1: cancelling the restore of parked changes also lists the files that were edited after they were resolved, and cancels with that consent', async () => {
+    fake.store.setParkedRestore('project', { branch: 'feature/intro', sha: 'abc', files: ['a.md'] });
+    cancelResult = { kind: 'parkedRestore', branch: 'feature/intro', removed: [] };
+    edited = ['a.md'];
+
+    await actions.cancel('project');
+
+    expect(confirmations[0]?.title).toBe('Cancel restoring your parked changes?');
+    expect(confirmations[0]?.message).toContain('You changed this file after resolving it; cancelling undoes that change too: a.md.');
+    expect(cancelOptions).toEqual([{ discardEdits: true }]);
+  });
+
+  it('M2: says that the parked copy stays parked when Finish did not bring it back itself', async () => {
+    finishResult = { kind: 'parkedRestore', branch: 'feature/intro', stashKept: true };
+
+    await actions.finish('project', '');
+
+    expect(notices).toEqual([
+      'Your changes on feature/intro are normal changes now. Multi Git did not bring the parked copy back itself, so the parked copy is still parked: it is not deleted. Switching away and back brings it again.',
+    ]);
+  });
+
   it('F12: when the cancel still fails, the user is told in plain words that nothing changed and what to do next', async () => {
     cancelResult = new Error('Entry not uptodate\nmore');
 

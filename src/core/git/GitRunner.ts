@@ -14,6 +14,8 @@ export interface RawOptions {
   signal?: AbortSignal;
   /** Called whenever git reports the progress of a transfer (a percentage line). Only with `network`. */
   onProgress?: () => void;
+  /** How long this command may stay silent before it is stopped, instead of the usual limit. Only with `network`. */
+  blockTimeoutMs?: number;
 }
 
 /** Runs git commands in one repository. The interface the rest of the core depends on, so tests can supply a fake. */
@@ -114,6 +116,7 @@ export class GitRunner implements GitCommandRunner {
     const sshCommand = await this.sshCommandOf(config);
     const onProgress = options.onProgress;
     return this.create(config, config.networkEnv(sshCommand), {
+      ...(options.blockTimeoutMs === undefined ? {} : { timeout: { block: options.blockTimeoutMs } }),
       abort: options.signal,
       progress: onProgress
         ? () => {

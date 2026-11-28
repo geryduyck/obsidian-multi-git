@@ -168,3 +168,10 @@ Entry format:
 - Why: removes every reproduced wrong-side or lost-edit path and fills the two functional gaps.
 - Impact for the user: rebase, cherry-pick and revert started in a terminal are shown but never handled by the plugin.
 
+## #22 (final phase, round C) Leftovers from the re-verification
+- Plan said: Finish of a parked restore drops the stash (TP 3.5); pull without an upstream is `git pull <remote> <branch>`; the delete dialog inspects the shared copy.
+- Problem: a restore that was only detected after the fact (after a restart, or a terminal `stash pop` that overlaps a stranded entry) would drop a stash that Multi Git never applied; a branch named like a tag pulled the tag; renames in the stash made the files-subset check fail; opening the delete dialog could block the repo queue for up to 60 s against an unresponsive remote.
+- Chosen: Finish drops the stash only when Multi Git started the restore in this session (otherwise the stash is kept and the notice says so); stash and conflicted files are compared with `--no-renames` plus the branch's rename targets; Cancel of a restore goes through the same "edited after resolving" confirmation as merges; pull uses `refs/heads/<name>`; the shared-copy inspection has an 8 second silence limit and falls back to "could not inspect, shared copy kept".
+- Why: no stash is ever dropped without having been applied, and the delete dialog never hangs.
+- Impact for the user: after an Obsidian restart in the middle of a restore, the parked copy stays in the list until restored again.
+

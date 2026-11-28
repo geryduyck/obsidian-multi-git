@@ -20,13 +20,13 @@ export interface SyncFixture extends ChangesFixture {
   remoteBranch(branch: string): string;
 }
 
-export interface SyncFixtureOptions extends Pick<FixtureOptions, 'blockTimeoutMs' | 'log'> {
+export interface SyncFixtureOptions extends Pick<FixtureOptions, 'blockTimeoutMs' | 'log' | 'inspectTimeoutMs'> {
   stallAfterMs?: number;
 }
 
 /** The sync service and the pull flow, wired to a real store that works on `dir` of `sandbox`. */
 export async function createSyncFixtureFor(sandbox: Sandbox, dir: string, options: SyncFixtureOptions = {}): Promise<Omit<SyncFixture, 'collab' | 'colleaguePush' | 'remoteBranch'>> {
-  const f = await createChangesFixture({ sandbox, existingDir: dir, blockTimeoutMs: options.blockTimeoutMs, log: options.log });
+  const f = await createChangesFixture({ sandbox, existingDir: dir, blockTimeoutMs: options.blockTimeoutMs, log: options.log, inspectTimeoutMs: options.inspectTimeoutMs });
   const clock = new ManualClock();
   const scheduler = new ManualScheduler(clock);
   const sync = new SyncService({

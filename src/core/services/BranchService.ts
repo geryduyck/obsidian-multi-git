@@ -39,6 +39,8 @@ export interface BranchServiceOptions {
   parked: Pick<ParkedChangesService, 'listWith' | 'renameWith'>;
   /** Keeps colours in step with the branches. Left out in tests that do not care. */
   colours?: BranchColourService;
+  /** How long a look at the shared copy may stay silent (default `INSPECT_BLOCK_TIMEOUT_MS`). Replaceable for tests. */
+  inspectTimeoutMs?: number;
 }
 
 /**
@@ -157,6 +159,13 @@ type SharedCopy =
       /** Commits on it that are neither in the default branch nor in the merged commit. 0 when no merged commit was given. */
       notMerged: number;
     };
+
+/**
+ * How long a look at the shared copy (`ls-remote`, and the fetch of one branch that follows it) may stay silent before it is given up.
+ * Opening the delete dialog waits for it, so a remote that never answers must not hold it up for the full minute: the shared copy then
+ * counts as one that could not be looked at, which keeps it.
+ */
+export const INSPECT_BLOCK_TIMEOUT_MS = 8_000;
 
 /** Counts of commits are asked per branch: this many at a time. */
 const COUNT_CONCURRENCY = 4;
@@ -436,9 +445,10 @@ export class BranchService {
    */
   private async inspectSharedCopy(runner: GitCommandRunner, remote: string, branch: string, defaultRef: string | null, mergedTip?: string): Promise<SharedCopy> {
     const ref = `refs/heads/${branch}`;
+    const patience = this.options.inspectTimeoutMs ?? INSPECT_BLOCK_TIMEOUT_MS;
     let tip: string | undefined;
     try {
-      const listing = await runner.raw(['ls-remote', remote, ref], { network: true });
+      const listing = await runner.raw(['ls-remote', remote, ref], { network: true, blockTimeoutMs: patience });
       tip = listing
         .split('\n')
         .map((line) => line.split('\t'))
@@ -455,7 +465,7 @@ export class BranchService {
       try {
         // The remote has commits this computer never fetched (someone pushed after the last fetch). Fetch just this branch, without
         // touching FETCH_HEAD, which is what "last fetched" is read from.
-        await runner.raw(['fetch', '--no-write-fetch-head', remote, ref], { network: true });
+        await runner.raw(['fetch', '--no-write-fetch-head', remote, ref], { network: true, blockTimeoutMs: patience });
       } catch {
         return { status: 'unreadable' };
       }
