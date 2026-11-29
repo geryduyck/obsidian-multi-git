@@ -125,7 +125,7 @@
   display: none;
 }
 
-.mgit-resolver__unchanged {
+button.mgit-resolver__unchanged {
   height: auto;
   margin: var(--size-4-1) 0;
   padding: var(--size-4-1) var(--size-4-2);
@@ -137,12 +137,12 @@
   cursor: pointer;
 }
 
-.mgit-resolver__unchanged:focus-visible {
+button.mgit-resolver__unchanged:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
 
-.mgit-resolver__unchanged[hidden] {
+button.mgit-resolver__unchanged[hidden] {
   display: none;
 }
 

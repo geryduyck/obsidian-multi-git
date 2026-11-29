@@ -28,6 +28,20 @@
   display: none;
 }
 
+.mgit-history__hint {
+  flex: 0 0 auto;
+  margin: 0 var(--size-4-2) var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  background: var(--background-secondary);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.mgit-history__hint[hidden] {
+  display: none;
+}
+
 .mgit-history__filter {
   flex: 1 1 auto;
   min-width: 0;
@@ -46,7 +60,7 @@
   overflow-y: auto;
 }
 
-.mgit-history__message .mgit-history__retry {
+.mgit-history__message button.mgit-history__retry {
   margin: 0 var(--size-4-3);
 }
 
@@ -80,13 +94,14 @@
 .mgit-history-row {
   position: absolute;
   top: calc(var(--mgit-row-index, 0) * var(--mgit-row-height));
-  right: 0;
-  left: 0;
+  right: var(--size-4-2);
+  left: var(--size-4-2);
   display: flex;
   align-items: center;
   gap: var(--size-4-2);
   height: var(--mgit-row-height);
   padding-right: var(--size-4-2);
+  border-radius: var(--radius-s);
   color: var(--text-normal);
   font-size: var(--font-ui-small);
   cursor: pointer;
@@ -340,13 +355,13 @@
   gap: var(--size-4-1);
 }
 
-.mgit-commit-details__button {
+button.mgit-commit-details__button {
   height: auto;
   padding: var(--size-2-1) var(--size-4-2);
   font-size: var(--font-ui-smaller);
 }
 
-.mgit-commit-details__button:focus-visible {
+button.mgit-commit-details__button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
@@ -370,5 +385,5 @@
 }
 
 .mgit-commit-details__files .mgit-file {
-  padding-inline: 0;
+  margin-inline: 0;
 }

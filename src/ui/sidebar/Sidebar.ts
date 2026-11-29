@@ -162,7 +162,15 @@ export class Sidebar {
       : null;
 
     const branchesElement = this.panels.get('branches');
-    const branches = branchesElement ? new BranchesPanel(branchesElement, this.host) : null;
+    const branches = branchesElement
+      ? new BranchesPanel(branchesElement, this.host, {
+          onShowMap: () => {
+            // The scope first: the hidden History tab then reads once, when the tab comes to the front.
+            this.history?.showBranchMap();
+            tabs.select('history', true);
+          },
+        })
+      : null;
     branchesElement?.addClass('mgit-panel--fill');
 
     // The Reviews tab keeps its badge up to date, also while another tab is in front.

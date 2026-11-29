@@ -154,7 +154,13 @@ const domHelpers: ElementHelpers = {
   createSvg(tag, info = {}, callback) {
     const options = typeof info === 'string' ? { cls: info } : info;
     const el = this.ownerDocument.createElementNS(SVG_NAMESPACE, tag);
-    el.classList.add(...classList(options.cls));
+    // Like Obsidian: a string is ONE class token, so a space throws (several classes must be an array).
+    const cls = options.cls;
+    if (typeof cls === 'string') {
+      if (cls !== '') el.classList.add(cls);
+    } else if (cls) {
+      el.classList.add(...cls);
+    }
     for (const [key, value] of Object.entries(options.attr ?? {})) {
       if (value !== null) el.setAttribute(key, String(value));
     }

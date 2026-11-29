@@ -1,17 +1,17 @@
 import { setIcon } from 'obsidian';
 
-import type { RemoteBranch } from '../../core/repo/types';
+import type { FileChange, RemoteBranch } from '../../core/repo/types';
 import type { ReviewBranch, ReviewDetails, ReviewEntry } from '../../core/services/ReviewService';
 import { createColourDot } from '../../shared/ColourDot';
 import { absoluteTime, relativeTime } from '../../shared/relativeTime';
 import { STRINGS } from '../strings';
 import { splitPath } from './changeTree';
 import { reviewDiffRequest } from './diffRequests';
-import { KIND_LETTER, KIND_TONE, renderFileRow } from './FileRow';
+import { KIND_LETTER, KIND_TONE, renderFileRow, type RowAction } from './FileRow';
 import type { SidebarHost } from './SidebarHost';
 
 /** What a card needs from the host. */
-export type ReviewCardHost = Pick<SidebarHost, 'reviews' | 'branchActions' | 'openDiff'>;
+export type ReviewCardHost = Pick<SidebarHost, 'reviews' | 'branchActions' | 'openDiff' | 'openFile' | 'store' | 'notify'>;
 
 export interface ReviewCardOptions {
   repoId: string;
@@ -75,6 +75,7 @@ export class ReviewCard {
     meta.createDiv({ cls: 'mgit-review__line', text: `${text.commitsAhead(branch.commits, main)}, ${text.filesChanged(branch.files)}` });
 
     this.renderNote();
+    this.el.createDiv({ cls: 'mgit-review__next', text: text.next[branch.direction][branch.status] });
 
     const actions = this.el.createDiv({ cls: 'mgit-review__actions', attr: { role: 'group', 'aria-label': text.cardActions(branch.name) } });
     this.toggleEl = this.button(actions, text.viewChanges, text.viewChangesHint);
@@ -189,12 +190,52 @@ export class ReviewCard {
         tooltip: file.originalPath !== null ? STRINGS.changes.renamedFrom(file.originalPath) : text.details.openFile(file.path),
         depth: 0,
         openLabel: text.details.openFile(file.path),
-        actions: [],
+        actions: this.fileActions(file),
         onOpen: () => {
           this.host.openDiff(reviewDiffRequest(repoId, main, details, file));
         },
       });
     });
+  }
+
+  /**
+   * The row action "Open file": the file in the working copy, to change it. A branch that is not checked out is checked out first
+   * (the switch asks what to do with unfinished changes itself). A deleted file has nothing to open.
+   */
+  private fileActions(file: FileChange): RowAction[] {
+    if (file.kind === 'deleted') return [];
+    const { repoId, branch } = this.options;
+    return [
+      {
+        id: 'edit',
+        icon: 'file-pen-line',
+        label: text.details.editFile,
+        hint: text.details.editFileHint(branch.name, this.isCheckedOut()),
+        disabled: false,
+        onClick: () => {
+          void this.openForEditing(repoId, file);
+        },
+      },
+    ];
+  }
+
+  private isCheckedOut(): boolean {
+    return this.host.store.getState(this.options.repoId)?.status?.branch.head === this.options.branch.name;
+  }
+
+  private async openForEditing(repoId: string, file: FileChange): Promise<void> {
+    const { branch, remote } = this.options;
+    if (!this.isCheckedOut()) {
+      const remoteBranch: RemoteBranch = { remote, name: branch.name, sha: branch.sha, date: branch.updatedAt };
+      await this.host.branchActions.checkoutRemote(repoId, remoteBranch);
+      if (!this.isCheckedOut()) {
+        // The switch was cancelled or is waiting for a commit: say so instead of opening another branch's version of the file.
+        this.host.notify(text.details.editFileNotOnBranch(branch.name));
+        return;
+      }
+    }
+    const repo = this.host.store.getRepo(repoId);
+    if (repo) this.host.openFile(repo, file.path);
   }
 
   private renderEntry(list: HTMLElement, entry: ReviewEntry): void {

@@ -40,6 +40,16 @@ describe('graphLogArgs', () => {
     expect(args.at(-1)).toBe('--');
   });
 
+  it('joins up the lines between the commits that carry a branch or tag for the branch map', () => {
+    const args = graphLogArgs({ scope: 'map', skip: 0, limit: 50 });
+
+    expect(args).toContain('--simplify-by-decoration');
+    expect(args).toContain('--parents');
+    expect(args).toContain('--all');
+    expect(args.indexOf('--exclude=refs/stash')).toBe(args.indexOf('--all') - 1);
+    expect(graphLogArgs({ scope: 'all', skip: 0, limit: 50 })).not.toContain('--simplify-by-decoration');
+  });
+
   it('replaces --all with HEAD for "Current branch only"', () => {
     const args = graphLogArgs({ scope: 'current', skip: 0, limit: 50 });
 

@@ -155,7 +155,7 @@
   white-space: nowrap;
 }
 
-.mgit-conflict-file__open {
+button.mgit-conflict-file__open {
   height: auto;
   padding: 0;
   background: transparent;
@@ -166,11 +166,11 @@
   cursor: pointer;
 }
 
-.mgit-conflict-file__open:hover {
+button.mgit-conflict-file__open:hover {
   text-decoration: underline;
 }
 
-.mgit-conflict-file__open:focus-visible {
+button.mgit-conflict-file__open:focus-visible {
   outline: 2px solid var(--interactive-accent);
 }
 
@@ -232,7 +232,7 @@
   overflow-wrap: anywhere;
 }
 
-.mgit-conflict-strip__button {
+button.mgit-conflict-strip__button {
   flex: 0 0 auto;
   height: auto;
   padding: var(--size-4-1) var(--size-4-2);

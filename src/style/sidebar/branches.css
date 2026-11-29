@@ -11,6 +11,7 @@
   display: flex;
   flex: 0 0 auto;
   justify-content: flex-end;
+  gap: var(--size-4-2);
   padding: var(--size-4-2) var(--size-4-2) 0;
 }
 
@@ -24,12 +25,15 @@
 .mgit-branch-list {
   display: flex;
   flex-direction: column;
+  gap: var(--size-2-1);
 }
 
 .mgit-branch {
   display: flex;
   align-items: flex-start;
+  margin-inline: var(--size-4-2);
   padding-inline: var(--size-4-2) var(--size-4-1);
+  border-radius: var(--radius-s);
 }
 
 .mgit-branch:hover,
@@ -41,14 +45,15 @@
   background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
 }
 
-.mgit-branch__main {
+button.mgit-branch__main {
   display: flex;
   flex: 1 1 auto;
   align-items: flex-start;
+  justify-content: flex-start;
   gap: var(--size-4-2);
   min-width: 0;
   height: auto;
-  padding: var(--size-4-1) 0;
+  padding: var(--size-4-2) 0;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -58,21 +63,21 @@
   cursor: pointer;
 }
 
-.mgit-branch__main:hover {
+button.mgit-branch__main:hover {
   background: transparent;
 }
 
-.mgit-branch__main:focus-visible {
+button.mgit-branch__main:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-.mgit-branch__main--static {
+button.mgit-branch__main--static {
   cursor: default;
 }
 
 /* The dot lines up with the first line of text. */
-.mgit-branch__main .mgit-dot {
+button.mgit-branch__main .mgit-dot {
   margin-top: 0.4em;
 }
 
@@ -126,8 +131,8 @@
   white-space: nowrap;
 }
 
-.mgit-branch__more,
-.mgit-branch__check-out {
+button.mgit-branch__more,
+button.mgit-branch__check-out {
   flex: 0 0 auto;
   height: auto;
   margin-top: var(--size-4-1);
@@ -138,27 +143,27 @@
   cursor: pointer;
 }
 
-.mgit-branch__more {
+button.mgit-branch__more {
   display: flex;
   padding: var(--size-4-1) var(--size-4-2);
   border: 1px solid transparent;
   border-radius: var(--radius-s);
 }
 
-.mgit-branch__check-out {
+button.mgit-branch__check-out {
   padding: 0 var(--size-4-2);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
 }
 
-.mgit-branch__more:hover,
-.mgit-branch__check-out:hover {
+button.mgit-branch__more:hover,
+button.mgit-branch__check-out:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.mgit-branch__more:focus-visible,
-.mgit-branch__check-out:focus-visible {
+button.mgit-branch__more:focus-visible,
+button.mgit-branch__check-out:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
@@ -182,7 +187,7 @@
   display: none;
 }
 
-.mgit-pending__cancel {
+button.mgit-pending__cancel {
   height: auto;
   padding: 0 var(--size-4-2);
   font-size: var(--font-ui-smaller);

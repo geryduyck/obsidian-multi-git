@@ -229,7 +229,7 @@ describe('HistoryPanel (functional plan 12)', () => {
       host.history.currentCommits = current;
       const select = container.querySelector<HTMLSelectElement>('select.mgit-history__filter');
 
-      expect(Array.from(select?.options ?? []).map((option) => option.textContent)).toEqual(['All branches', 'Current branch only']);
+      expect(Array.from(select?.options ?? []).map((option) => option.textContent)).toEqual(['All branches', 'Current branch only', 'Branch map']);
       expect(select?.value).toBe('all');
       expect(subjectsShown()).toContain('Finish the intro');
 

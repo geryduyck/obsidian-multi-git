@@ -4,21 +4,22 @@ Everything here needs a human in Obsidian. The automated suite (1568 tests) cove
 
 ## 0. Setup
 
-1. The test vault already exists at `obsidian-multi-git/test-vault` (remotes and a colleague clone in `obsidian-multi-git/test-vault-remotes/`), with the built plugin installed. To recreate it: `node scripts/make-test-vault.mjs <dir>`, then `MGIT_TEST_VAULT=<dir> npm run dev`.
+1. The test vault already exists at `obsidian-multi-git/test-vault` (remotes and a colleague clone in `obsidian-multi-git/test-vault-remotes/`), with the built plugin installed. To recreate it: `node scripts/make-test-vault.mjs <dir>`, then `MGIT_TEST_VAULT=<dir> npm run dev`; to rebuild a vault made earlier (this removes its `.obsidian`, so run `npm run dev` again afterwards) add `--force-recreate`. The vault root holds `MGIT-TEST-CASES.md`: a short list of what to try per repository and branch.
 2. In Obsidian choose "Open folder as vault", pick `test-vault`, turn off restricted mode and enable Multi Git.
 
 What the vault contains:
 
 | Repository | Ready-made situation |
 |---|---|
-| `project-alpha` | One local commit that conflicts with the colleague's pushed change, so a Pull conflicts. Also holds a nested repo that must be ignored. |
+| `project-alpha` | One local commit that conflicts with the colleague's pushed change, so a Pull conflicts. Branch `budget-update`: a second pull conflict with a CSV file, a picture and a note the colleague deleted. Also holds a nested repo that must be ignored. |
 | `clients/project-beta` | News on main on the remote, plus a review branch from the colleague that you have not fetched yet. |
 | `archive/2024/project-gamma` | One modified and one untracked file. |
+| `clients/project-delta` | Reviews. After a Fetch: three incoming requests (`colleague/meeting-templates` big, `colleague/fix-glossary-typos` small, `colleague/earlier-launch` conflicts with main on Approve), your `vera/launch-plan` with feedback and your approved `vera/faq-update`. |
 
 ## 1. Load and repository selection
 
 - The `git-branch` ribbon icon opens "Multi Git" in the right sidebar. Running "Open Multi Git" again reuses the same tab. The view returns after restarting Obsidian.
-- The repo dropdown lists three repos (not the nested one), each with a colour dot, name, muted path, branch and a dirty dot on gamma. The popover is opaque, works with the keyboard (arrows, Home, End, Enter, Escape) and focus returns to the chip.
+- The repo dropdown lists four repos (not the nested one), each with a colour dot, name, muted path, branch and a dirty dot on gamma. The popover is opaque, works with the keyboard (arrows, Home, End, Enter, Escape) and focus returns to the chip.
 - Start Obsidian from the Dock, not a terminal: git is still found. Set a wrong git path in Settings and press Test: a clear message appears.
 - Try each state: git missing, a `git init` in the vault root ("Switch to single mode"), a single-mode path that is not a repo, all repos excluded ("No repositories found"), and deleting or renaming the selected repo folder in the file explorer (within about a second the sidebar switches to another repo with a notice).
 - Overflow menu: Rescan, Open repository folder in the file manager, Settings. The command "Rescan repositories" shows "Found N repositories".
@@ -51,7 +52,7 @@ What the vault contains:
 - Open the resolver: two columns per section with word highlighting, Keep mine, Use theirs, Keep both, Edit, bulk buttons, "Save and mark resolved" enabled only when all sections are decided. Opening the conflicted note in the normal editor offers "Resolve with Multi Git".
 - Finish merge with an edited message, and in another run Cancel merge (the confirmation lists the files and the repo returns to how it was).
 - Edit the note in the editor while the resolver is open, then Save in the resolver: nothing is overwritten and a note explains.
-- Image conflict shows both pictures. Deleted on one side offers "Keep the file" or "Delete the file".
+- Image conflict shows both pictures. Deleted on one side offers "Keep the file" or "Delete the file". Ready-made: in alpha switch to `budget-update`, Fetch, Pull (CSV text, `assets/logo.png`, deleted `notes/old-risks.md`).
 - A parked-changes restore that conflicts: Finish (changes come back as normal changes) and Cancel (new files removed, changes stay parked).
 - Merge started in a terminal: the banner appears after the window regains focus. A rebase or cherry-pick started in a terminal lists the files with a note and no buttons.
 
@@ -61,8 +62,10 @@ What the vault contains:
 - "Pull main first?" appears when main is behind. A merge conflict resumes with push and delete after Finish. A rejected push keeps the local merge and offers Pull.
 - "Park changes and merge" with "Delete branch" keeps the branch and says why. The several notices after one merge are not too noisy.
 
-## 7. Reviews (use project-beta with a real second clone)
+## 7. Reviews (use project-delta, with project-beta as a plain branch without a note)
 
+- Ready-made in delta after a Fetch: Incoming `colleague/meeting-templates` (note, 3 commits, 6 files including a rename and a delete) and `colleague/fix-glossary-typos` (small): try View changes, Check out to test, Request changes, Approve. Outgoing `vera/launch-plan` shows the feedback block; `vera/faq-update` sits in the collapsed Approved group.
+- Approve `colleague/earlier-launch`: the merge conflicts in `notes/roadmap.md`; resolve it, or cancel and see that the approval stays.
 - After a fetch the colleague's branch appears under Incoming with author, counts and a status badge; the tab badge counts incoming branches. Outgoing and a collapsed Approved group work. "Last fetched" ages by itself after a minute.
 - View changes: commits and notes in order, each file opens a diff (left where the branch started, right the branch), including a renamed and a deleted file.
 - Check out to test with a dirty tree (guard dialog) and on a copy that is behind (fast-forwarded or a clear message).

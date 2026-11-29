@@ -1,6 +1,6 @@
 /* Icon button and count badge */
 
-.mgit-icon-button {
+button.mgit-icon-button {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -17,23 +17,23 @@
   cursor: pointer;
 }
 
-.mgit-icon-button--labelled {
+button.mgit-icon-button--labelled {
   border-color: var(--background-modifier-border);
   color: var(--text-normal);
 }
 
-.mgit-icon-button:hover {
+button.mgit-icon-button:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.mgit-icon-button:focus-visible {
+button.mgit-icon-button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
 
-.mgit-icon-button--disabled,
-.mgit-icon-button--disabled:hover {
+button.mgit-icon-button--disabled,
+button.mgit-icon-button--disabled:hover {
   background: transparent;
   color: var(--text-faint);
   cursor: default;
@@ -56,7 +56,7 @@
 }
 
 /* A running network action turns the icon of its button round */
-.mgit-icon-button--spinning .mgit-icon-button__icon {
+button.mgit-icon-button--spinning .mgit-icon-button__icon {
   animation: mgit-spin 1s linear infinite;
 }
 
@@ -68,7 +68,7 @@
 
 /* Reduced motion: the icon stays still. It is the "loader" icon and the button says why it is off, so the busy state is not lost. */
 @media (prefers-reduced-motion: reduce) {
-  .mgit-icon-button--spinning .mgit-icon-button__icon {
+  button.mgit-icon-button--spinning .mgit-icon-button__icon {
     animation: none;
   }
 }

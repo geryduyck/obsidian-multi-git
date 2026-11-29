@@ -24,6 +24,7 @@
 .mgit-file-list {
   display: flex;
   flex-direction: column;
+  gap: var(--size-2-1);
 }
 
 /* Rows */
@@ -31,7 +32,11 @@
 .mgit-file {
   display: flex;
   align-items: center;
+  gap: var(--size-4-1);
+  /* Inset like the group headers, so every hover highlight has the same left and right edge. */
+  margin-inline: var(--size-4-2);
   padding-inline: calc(var(--size-4-2) + var(--mgit-depth, 0) * var(--size-4-4)) var(--size-4-1);
+  border-radius: var(--radius-s);
 }
 
 .mgit-file:hover,
@@ -39,14 +44,15 @@
   background: var(--background-modifier-hover);
 }
 
-.mgit-file__main {
+button.mgit-file__main {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: var(--size-4-2);
+  justify-content: flex-start;
+  gap: var(--size-4-3);
   min-width: 0;
   height: auto;
-  padding: var(--size-4-1) 0;
+  padding: var(--size-4-2) 0;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -56,11 +62,11 @@
   cursor: pointer;
 }
 
-.mgit-file__main:hover {
+button.mgit-file__main:hover {
   background: transparent;
 }
 
-.mgit-file__main:focus-visible {
+button.mgit-file__main:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -111,7 +117,7 @@
 .mgit-file__actions {
   display: none;
   flex: 0 0 auto;
-  gap: 2px;
+  gap: var(--size-4-1);
 }
 
 .mgit-file:hover .mgit-file__actions,
@@ -122,18 +128,20 @@
 /* Folders (tree layout) */
 
 .mgit-folder {
-  padding-inline: calc(var(--size-4-2) + var(--mgit-depth, 0) * var(--size-4-4)) var(--size-4-1);
+  margin-inline: var(--size-4-2);
 }
 
-.mgit-folder__toggle {
+button.mgit-folder__toggle {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--size-4-1);
   width: 100%;
   height: auto;
-  padding: var(--size-4-1) 0;
+  padding: var(--size-4-2) var(--size-4-1) var(--size-4-2) calc(var(--size-4-2) + var(--mgit-depth, 0) * var(--size-4-4));
   background: transparent;
   border: none;
+  border-radius: var(--radius-s);
   box-shadow: none;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -141,12 +149,12 @@
   cursor: pointer;
 }
 
-.mgit-folder__toggle:hover {
+button.mgit-folder__toggle:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.mgit-folder__toggle:focus-visible {
+button.mgit-folder__toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -190,13 +198,13 @@
   display: none;
 }
 
-.mgit-commit__branch-button {
+button.mgit-commit__branch-button {
   height: auto;
   padding: 0 var(--size-4-2);
   font-size: var(--font-ui-smaller);
 }
 
-.mgit-commit__branch-button--disabled {
+button.mgit-commit__branch-button--disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -209,7 +217,7 @@
   resize: vertical;
 }
 
-.mgit-commit__button {
+button.mgit-commit__button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -217,13 +225,13 @@
   width: 100%;
 }
 
-.mgit-commit__button:disabled {
+button.mgit-commit__button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
 /* The colour dot sits on the accent colour of the button: a light ring keeps it visible. */
-.mgit-commit__button .mgit-dot {
+button.mgit-commit__button .mgit-dot {
   box-shadow: 0 0 0 2px var(--text-on-accent);
 }
 

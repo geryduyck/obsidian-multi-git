@@ -5,8 +5,11 @@ import { parseReviewStatus, REVIEW_TRAILER, type ReviewStatus } from './reviewTr
  * reads what it printed, and never runs git.
  */
 
-/** Which commits the History tab lists: all branches (the default) or the ones that lead to HEAD. */
-export type GraphScope = 'all' | 'current';
+/**
+ * Which commits the History tab lists: all branches (the default), the ones that lead to HEAD, or the branch map: only the commits
+ * that a branch or tag points at, with the lines between them joined up, so the places where branches split off and join stay.
+ */
+export type GraphScope = 'all' | 'current' | 'map';
 
 /** The refs that point at a commit, as `%D` prints them with `--decorate=full`. */
 export interface GraphRefs {
@@ -59,8 +62,10 @@ export interface GraphLogOptions {
  * (parked changes are stored there and are no history). `--decorate=full` makes the ref names unambiguous.
  */
 export function graphLogArgs(options: GraphLogOptions): string[] {
-  const start = options.scope === 'all' ? ['--exclude=refs/stash', '--all'] : ['HEAD'];
-  return ['log', '-z', '--topo-order', '--no-show-signature', '--decorate=full', `--format=${GRAPH_LOG_FORMAT}`, `--skip=${options.skip}`, '-n', String(options.limit), ...start, '--'];
+  const start = options.scope === 'current' ? ['HEAD'] : ['--exclude=refs/stash', '--all'];
+  // `--parents` makes git print the parents as they are after the simplification, so the lines of the map join up.
+  const simplify = options.scope === 'map' ? ['--simplify-by-decoration', '--parents'] : [];
+  return ['log', '-z', '--topo-order', '--no-show-signature', '--decorate=full', `--format=${GRAPH_LOG_FORMAT}`, `--skip=${options.skip}`, '-n', String(options.limit), ...simplify, ...start, '--'];
 }
 
 const FULL_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;

@@ -53,11 +53,12 @@ export function drawGraphCell(parent: HTMLElement, row: GraphRow, colourOf: Colo
     attr: { width, height: ROW_HEIGHT, viewBox: `0 0 ${width} ${ROW_HEIGHT}`, 'aria-hidden': 'true', focusable: 'false' },
   });
   for (const edge of row.edges) {
-    const path = svg.createSvg('path', { cls: `mgit-graph__edge mgit-graph__edge--${edge.kind}`, attr: { d: edgePath(edge, row.lane) } });
+    // createSvg adds a string as ONE class token and throws on a space, so several classes go in as an array.
+    const path = svg.createSvg('path', { cls: ['mgit-graph__edge', `mgit-graph__edge--${edge.kind}`], attr: { d: edgePath(edge, row.lane) } });
     setColour(path, colourOf(edge.colourKey));
   }
   const node = svg.createSvg('circle', {
-    cls: row.commit.review === null ? 'mgit-graph__node' : 'mgit-graph__node mgit-graph__node--review',
+    cls: row.commit.review === null ? ['mgit-graph__node'] : ['mgit-graph__node', 'mgit-graph__node--review'],
     attr: { cx: laneX(row.lane), cy: MIDDLE, r: NODE_RADIUS },
   });
   setColour(node, colourOf(row.colourKey));

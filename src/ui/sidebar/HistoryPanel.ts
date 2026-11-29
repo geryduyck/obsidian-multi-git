@@ -56,6 +56,7 @@ export class HistoryPanel {
   private resizer: ResizeObserver | null = null;
 
   private scope: GraphScope = 'all';
+  private readonly hintEl: HTMLElement;
   private session: GraphSession | null = null;
   /** Which repository and which scope the rows on screen were read for. */
   private shownFor: { repoId: string; scope: GraphScope } | null = null;
@@ -85,9 +86,10 @@ export class HistoryPanel {
     this.filterEl = this.toolbarEl.createEl('select', { cls: 'dropdown mgit-history__filter', attr: { 'aria-label': text.filterLabel, title: text.filterLabel } });
     this.filterEl.createEl('option', { text: text.filterAll, attr: { value: 'all' } });
     this.filterEl.createEl('option', { text: text.filterCurrent, attr: { value: 'current' } });
+    this.filterEl.createEl('option', { text: text.filterMap, attr: { value: 'map' } });
     this.filterEl.addEventListener('change', () => {
-      this.scope = this.filterEl.value === 'current' ? 'current' : 'all';
-      this.sync();
+      this.scope = this.filterEl.value === 'current' ? 'current' : this.filterEl.value === 'map' ? 'map' : 'all';
+      this.applyScope();
     });
     this.refreshButton = new IconButton(this.toolbarEl, {
       icon: 'refresh-cw',
@@ -98,6 +100,9 @@ export class HistoryPanel {
         this.sync();
       },
     });
+
+    this.hintEl = this.el.createDiv({ cls: 'mgit-history__hint', text: text.mapHint, attr: { role: 'note' } });
+    this.hintEl.hidden = true;
 
     const body = this.el.createDiv({ cls: 'mgit-history__body' });
     this.messageEl = body.createDiv({ cls: 'mgit-history__message' });
@@ -176,6 +181,18 @@ export class HistoryPanel {
       }),
     );
     this.showMessage({ text: text.loading, busy: true });
+    this.sync();
+  }
+
+  /** Switches to the branch map (the Branches tab offers it) and reads it. */
+  showBranchMap(): void {
+    this.scope = 'map';
+    this.filterEl.value = 'map';
+    this.applyScope();
+  }
+
+  private applyScope(): void {
+    this.hintEl.hidden = this.scope !== 'map';
     this.sync();
   }
 
@@ -327,7 +344,12 @@ export class HistoryPanel {
     if (ticket !== this.ticket) return;
     this.reloading = false;
     this.refreshButton.setSpinning(false);
-    this.adopt(id, session);
+    try {
+      this.adopt(id, session);
+    } catch (error) {
+      // Say what went wrong on screen instead of leaving a list without rows.
+      if (ticket === this.ticket) this.showMessage({ text: text.drawFailed(error instanceof Error ? error.message : String(error)), retry: true });
+    }
   }
 
   private dropSession(): void {

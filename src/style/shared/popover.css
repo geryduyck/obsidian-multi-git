@@ -44,9 +44,10 @@
   font-size: var(--font-ui-small);
 }
 
-.mgit-option {
+button.mgit-option {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--size-4-2);
   width: 100%;
   height: auto;
@@ -61,12 +62,12 @@
   cursor: pointer;
 }
 
-.mgit-option:hover,
-.mgit-option:focus-visible {
+button.mgit-option:hover,
+button.mgit-option:focus-visible {
   background: var(--background-modifier-hover);
 }
 
-.mgit-option:focus-visible {
+button.mgit-option:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -144,8 +145,8 @@
   border-top: 1px solid var(--background-modifier-border);
 }
 
-.mgit-option--disabled,
-.mgit-option--disabled:hover {
+button.mgit-option--disabled,
+button.mgit-option--disabled:hover {
   background: transparent;
   color: var(--text-faint);
   cursor: default;

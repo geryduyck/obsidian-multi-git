@@ -239,7 +239,7 @@ describe('ReviewsPanel (functional plan 11.2)', () => {
       expect(el.querySelector<HTMLElement>('.mgit-dot')?.style.getPropertyValue('--mgit-branch-colour')).toBe('#3b82f6');
       const lines = Array.from(el.querySelectorAll('.mgit-review__line')).map((line) => line.textContent);
       expect(lines).toEqual(['by Alice Authorupdated 10 minutes ago', '4 commits ahead of main, 6 files changed']);
-      expect(el.querySelector('.mgit-review__status')?.textContent).toBe('Open');
+      expect(el.querySelector('.mgit-review__status')?.textContent).toBe('Waiting for review');
     });
 
     it('uses the singular for one commit and one file', async () => {
@@ -259,7 +259,7 @@ describe('ReviewsPanel (functional plan 11.2)', () => {
       );
 
       const badge = (name: string): HTMLElement => card(name).querySelector<HTMLElement>('.mgit-review__status') as HTMLElement;
-      expect(['s/open', 's/changes', 's/updated', 's/approved'].map((name) => badge(name).textContent)).toEqual(['Open', 'Changes requested', 'Updated', 'Approved']);
+      expect(['s/open', 's/changes', 's/updated', 's/approved'].map((name) => badge(name).textContent)).toEqual(['Waiting for review', 'Changes requested', 'Updated', 'Approved']);
       expect(badge('s/changes').classList.contains('mgit-review__status--changes-requested')).toBe(true);
       expect(badge('s/updated').classList.contains('mgit-review__status--updated')).toBe(true);
       expect(badge('s/approved').getAttribute('title')).toBe('The work was approved. It is still on the shared copy.');

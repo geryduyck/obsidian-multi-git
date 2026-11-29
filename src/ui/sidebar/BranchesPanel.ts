@@ -15,6 +15,11 @@ export type BranchesPanelHost = Pick<SidebarHost, 'store' | 'colours' | 'branchA
 
 const text = STRINGS.branches;
 
+export interface BranchesPanelHandlers {
+  /** Shows the branch map in the History tab. Without it the toolbar has no map button. */
+  onShowMap?: () => void;
+}
+
 /**
  * The Branches tab (functional plan 7.1): the local branches with colour, ahead and behind compared with main
  * and with the shared copy, parked changes and the date of the last commit; main pinned on top. A click on a
@@ -32,10 +37,15 @@ export class BranchesPanel {
   constructor(
     parent: HTMLElement,
     private readonly host: BranchesPanelHost,
+    private readonly handlers: BranchesPanelHandlers = {},
   ) {
     this.el = parent.createDiv({ cls: 'mgit-branches' });
 
     const toolbar = this.el.createDiv({ cls: 'mgit-branches__toolbar' });
+    if (this.handlers.onShowMap) {
+      const showMap = this.handlers.onShowMap;
+      new IconButton(toolbar, { icon: 'git-graph', label: text.branchMap, hint: text.branchMapHint, showLabel: true, onClick: showMap });
+    }
     this.newButton = new IconButton(toolbar, {
       icon: 'plus',
       label: text.newBranch,

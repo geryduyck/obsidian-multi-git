@@ -1,8 +1,9 @@
 /* Toolbar chip: the full-width button of the repository and branch selectors */
 
-.mgit-chip {
+button.mgit-chip {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--size-4-2);
   width: 100%;
   height: auto;
@@ -18,21 +19,21 @@
   cursor: pointer;
 }
 
-.mgit-chip:hover:not(.mgit-chip--static) {
+button.mgit-chip:hover:not(.mgit-chip--static) {
   background: var(--background-modifier-hover);
 }
 
-.mgit-chip:focus-visible {
+button.mgit-chip:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
 
-.mgit-chip:disabled {
+button.mgit-chip:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.mgit-chip--static {
+button.mgit-chip--static {
   cursor: default;
 }
 

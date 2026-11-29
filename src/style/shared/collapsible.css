@@ -4,13 +4,15 @@
   display: flex;
   align-items: center;
   gap: var(--size-4-1);
+  margin-top: var(--size-4-2);
   padding: 0 var(--size-4-2);
 }
 
-.mgit-collapsible__toggle {
+button.mgit-collapsible__toggle {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--size-4-1);
   min-width: 0;
   height: auto;
@@ -26,11 +28,11 @@
   cursor: pointer;
 }
 
-.mgit-collapsible__toggle:hover {
+button.mgit-collapsible__toggle:hover {
   background: var(--background-modifier-hover);
 }
 
-.mgit-collapsible__toggle:focus-visible {
+button.mgit-collapsible__toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
@@ -50,7 +52,7 @@
 .mgit-collapsible__actions {
   display: flex;
   flex: 0 0 auto;
-  gap: 2px;
+  gap: var(--size-4-1);
 }
 
 .mgit-collapsible__body[hidden] {
@@ -58,7 +60,7 @@
 }
 
 .mgit-collapsible__empty {
-  padding: var(--size-4-1) var(--size-4-4);
+  padding: var(--size-4-2) var(--size-4-4);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }

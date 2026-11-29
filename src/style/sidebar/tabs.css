@@ -8,7 +8,7 @@
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.mgit-tab {
+button.mgit-tab {
   position: relative;
   display: flex;
   flex: 1 1 0;
@@ -27,17 +27,17 @@
   cursor: pointer;
 }
 
-.mgit-tab:hover {
+button.mgit-tab:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-.mgit-tab:focus-visible {
+button.mgit-tab:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
 }
 
-.mgit-tab--active {
+button.mgit-tab--active {
   box-shadow: inset 0 -2px 0 var(--interactive-accent);
   color: var(--text-normal);
 }

@@ -63,11 +63,11 @@ describe('scripts/make-test-vault.mjs', () => {
       expect(JSON.parse(readFileSync(join(vault.vaultDir, '.obsidian', 'community-plugins.json'), 'utf8'))).toEqual(['multi-git']);
     });
 
-    it('contains three repositories at depth 1, 2 and 3', () => {
+    it('contains four repositories at depth 1, 2, 3 and 2', () => {
       const { sandbox, vault } = readOnly;
 
-      expect(vault.repos.map((repo) => repo.path)).toEqual(['project-alpha', 'clients/project-beta', 'archive/2024/project-gamma']);
-      expect(vault.repos.map((repo) => repo.path.split('/').length)).toEqual([1, 2, 3]);
+      expect(vault.repos.map((repo) => repo.path)).toEqual(['project-alpha', 'clients/project-beta', 'archive/2024/project-gamma', 'clients/project-delta']);
+      expect(vault.repos.map((repo) => repo.path.split('/').length)).toEqual([1, 2, 3, 2]);
       for (const repo of vault.repos) {
         expect(repo.dir).toBe(join(vault.vaultDir, repo.path));
         expect(existsSync(join(repo.dir, '.git'))).toBe(true);
@@ -114,6 +114,92 @@ describe('scripts/make-test-vault.mjs', () => {
       expect(sandbox.git(gamma.dir, 'status', '--porcelain').split('\n').sort()).toEqual([' M notes/log.md', '?? notes/new-idea.md']);
     });
 
+    it('lists what to try in MGIT-TEST-CASES.md, in the vault root and outside every repository', () => {
+      const { vault } = readOnly;
+
+      expect(vault.casesFile).toBe(join(vault.vaultDir, 'MGIT-TEST-CASES.md'));
+      const text = readFileSync(vault.casesFile, 'utf8');
+      for (const repo of vault.repos) expect(text).toContain(repo.name);
+      for (const branch of ['budget-update', 'colleague/meeting-templates', 'colleague/fix-glossary-typos', 'colleague/earlier-launch', 'vera/launch-plan', 'vera/faq-update']) {
+        expect(text).toContain(branch);
+      }
+      expect(text).not.toContain('\u2014');
+    });
+
+    it('shares review requests from the colleague in project-delta, each with a note in the format the plugin reads', () => {
+      const { sandbox, vault } = readOnly;
+      const delta = repoNamed(vault, 'project-delta');
+      const colleague = sandbox.git(delta.colleagueDir, 'config', 'user.email');
+      const noteOf = (dir: string, ref: string): string => sandbox.git(dir, 'log', '-1', '--format=%(trailers:key=Multi-Git-Review,valueonly)', ref);
+
+      for (const branch of ['colleague/meeting-templates', 'colleague/fix-glossary-typos', 'colleague/earlier-launch']) {
+        expect(noteOf(delta.remote, branch)).toBe('requested');
+        expect(sandbox.git(delta.remote, 'log', '-1', '--format=%ae', branch)).toBe(colleague);
+        expect(sandbox.git(delta.remote, 'log', '-1', '--format=%(trailers:key=Multi-Git-Reviewer,valueonly)', branch)).toBe(`Colin Colleague <${colleague}>`);
+      }
+      // The big one has three commits and a note, and every kind of change; the small one has one commit.
+      expect(sandbox.git(delta.remote, 'rev-list', '--count', 'main..colleague/meeting-templates')).toBe('4');
+      const kinds = sandbox.git(delta.remote, 'diff', '--name-status', 'main...colleague/meeting-templates').split('\n').map((line) => line.split('\t')[0]);
+      expect(kinds.sort()).toEqual(['A', 'A', 'D', 'M', 'M', 'R100']);
+      expect(sandbox.git(delta.remote, 'rev-list', '--count', 'main..colleague/fix-glossary-typos')).toBe('2');
+      expect(sandbox.git(delta.remote, 'diff', '--name-only', 'main...colleague/fix-glossary-typos')).toBe('notes/glossary.md');
+      // Nothing is fetched yet: the colleague's branches are unknown to Vera.
+      expect(sandbox.git(delta.dir, 'branch', '--remotes', '--format=%(refname:short)').split('\n')).not.toContain('origin/colleague/meeting-templates');
+    });
+
+    it('answers the two branches Vera shared for review in project-delta, on the shared copy only', () => {
+      const { sandbox, vault } = readOnly;
+      const delta = repoNamed(vault, 'project-delta');
+      const vera = sandbox.git(delta.dir, 'config', 'user.email');
+      const colleague = sandbox.git(delta.colleagueDir, 'config', 'user.email');
+      const noteOf = (dir: string, ref: string): string => sandbox.git(dir, 'log', '-1', '--format=%(trailers:key=Multi-Git-Review,valueonly)', ref);
+
+      // Newest first: the answer of the colleague, the request note of Vera, the work of Vera.
+      expect(sandbox.git(delta.remote, 'log', '--format=%ae', 'main..vera/launch-plan').split('\n')).toEqual([colleague, vera, vera]);
+      expect(sandbox.git(delta.remote, 'log', '--format=%ae', 'main..vera/faq-update').split('\n')).toEqual([colleague, vera, vera]);
+      expect(noteOf(delta.remote, 'vera/launch-plan')).toBe('changes-requested');
+      expect(sandbox.git(delta.remote, 'log', '-1', '--format=%b', 'vera/launch-plan')).toContain('audit week');
+      expect(noteOf(delta.remote, 'vera/faq-update')).toBe('approved');
+      // Vera has not fetched the answers yet.
+      expect(noteOf(delta.dir, 'origin/vera/launch-plan')).toBe('requested');
+      expect(noteOf(delta.dir, 'origin/vera/faq-update')).toBe('requested');
+      expect(sandbox.git(delta.dir, 'branch', '--format=%(refname:short)').split('\n')).toEqual(['main', 'vera/faq-update', 'vera/launch-plan']);
+      expect(sandbox.git(delta.dir, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
+    });
+
+    // This one and the next run before the pull test below, which leaves project-alpha in the middle of a merge.
+    it('prepares a second pull conflict in project-alpha, on the branch budget-update, with three kinds of file', () => {
+      const { sandbox, vault } = mutable;
+      const alpha = repoNamed(vault, 'project-alpha');
+
+      sandbox.git(alpha.dir, 'switch', 'budget-update');
+      sandbox.git(alpha.dir, 'fetch', 'origin');
+      expect(sandbox.git(alpha.dir, 'rev-list', '--count', 'origin/budget-update..budget-update')).toBe('1');
+      expect(sandbox.git(alpha.dir, 'rev-list', '--count', 'budget-update..origin/budget-update')).toBe('1');
+
+      expect(() => sandbox.git(alpha.dir, 'pull', '--no-rebase', '--no-edit')).toThrow(/CONFLICT/);
+      expect(sandbox.git(alpha.dir, 'status', '--porcelain').split('\n').sort()).toEqual(['UD notes/old-risks.md', 'UU assets/logo.png', 'UU data/budget.csv']);
+
+      sandbox.git(alpha.dir, 'merge', '--abort');
+      sandbox.git(alpha.dir, 'switch', 'main');
+      expect(sandbox.git(alpha.dir, 'status', '--porcelain')).toBe('');
+    });
+
+    it('prepares a review in project-delta that conflicts with a newer commit on main when it is approved, and two that merge cleanly', () => {
+      const { sandbox, vault } = mutable;
+      const delta = repoNamed(vault, 'project-delta');
+
+      sandbox.git(delta.dir, 'fetch', 'origin');
+      expect(sandbox.git(delta.dir, 'rev-list', '--count', 'origin/main..main')).toBe('0');
+      expect(() => sandbox.git(delta.dir, 'merge', '--no-edit', 'origin/colleague/earlier-launch')).toThrow(/CONFLICT \(content\): Merge conflict in notes\/roadmap\.md/);
+      expect(sandbox.git(delta.dir, 'status', '--porcelain').split('\n').sort()).toEqual(['A  notes/launch-risks.md', 'UU notes/roadmap.md']);
+      sandbox.git(delta.dir, 'merge', '--abort');
+
+      sandbox.git(delta.dir, 'merge', '--no-edit', 'origin/colleague/meeting-templates');
+      sandbox.git(delta.dir, 'merge', '--no-edit', 'origin/colleague/fix-glossary-typos');
+      expect(sandbox.git(delta.dir, 'status', '--porcelain')).toBe('');
+    });
+
     it('prepares a pull conflict in project-alpha: the colleague already pushed, the local change is not pushed yet', () => {
       const { sandbox, vault } = mutable;
       const alpha = repoNamed(vault, 'project-alpha');
@@ -153,7 +239,7 @@ describe('scripts/make-test-vault.mjs', () => {
 
       const vault = createTestVault({ dir: sandbox.path('vault') });
 
-      expect(vault.repos).toHaveLength(3);
+      expect(vault.repos).toHaveLength(4);
     });
 
     it('refuses a vault folder that is not empty, and leaves it untouched', () => {
@@ -216,7 +302,7 @@ describe('scripts/make-test-vault.mjs', () => {
       const second = createTestVault({ dir: sandbox.path('vault'), forceRecreate: true, log: (message) => messages.push(message) });
 
       expect(existsSync(join(second.vaultDir, 'stray.md'))).toBe(false);
-      expect(second.repos).toHaveLength(3);
+      expect(second.repos).toHaveLength(4);
       expect(sandbox.git(second.repos[0]?.dir ?? '', 'rev-list', '--count', 'HEAD')).toBe('2');
       expect(readFileSync(sandbox.path('unrelated.txt'), 'utf8')).toBe('outside both folders');
       expect(messages.filter((m) => m.startsWith('Removing'))).toHaveLength(2);
@@ -280,7 +366,7 @@ describe('scripts/make-test-vault.mjs', () => {
       const first = createTestVault({ dir: join(projectRoot, 'test-vault'), projectRoot });
       const second = createTestVault({ dir: join(projectRoot, 'my-test-vault'), projectRoot });
 
-      expect(first.repos).toHaveLength(3);
+      expect(first.repos).toHaveLength(4);
       expect(second.remotesDir).toBe(join(projectRoot, 'my-test-vault-remotes'));
       expect(readdirSync(projectRoot).sort()).toEqual(['my-test-vault', 'my-test-vault-remotes', 'test-vault', 'test-vault-remotes']);
     });
@@ -315,6 +401,9 @@ describe('scripts/make-test-vault.mjs', () => {
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(`Test vault ready: ${sandbox.path('vault')}`);
       expect(result.stdout).toContain('MGIT_TEST_VAULT=');
+      expect(result.stdout).toContain('What to try');
+      expect(result.stdout).toContain('colleague/earlier-launch');
+      expect(existsSync(sandbox.path('vault', 'MGIT-TEST-CASES.md'))).toBe(true);
       expect(existsSync(sandbox.path('vault', 'clients', 'project-beta', '.git'))).toBe(true);
     });
 
