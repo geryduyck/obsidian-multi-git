@@ -16,6 +16,7 @@ coverage/
 .vitest/
 .eslintcache
 *.tsbuildinfo
+/log
 
 # Local manual-test vaults created by scripts/make-test-vault.mjs
 *test-vault*/
@@ -26,3 +27,6 @@ coverage/
 
 # OS noise
 .DS_Store
+
+# specs
+/dev
