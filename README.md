@@ -4,6 +4,11 @@ Multi Git is an Obsidian plugin for vaults that hold more than one git repositor
 
 A typical vault is one client, and each sub-folder is a project with its own repository. Multi Git works with the `git` that is installed on your computer and with the credentials you already use. It never talks to GitHub, Azure DevOps or GitLab, and it never asks for a password or a token.
 
+<!-- SCREENSHOT 1: docs/screenshots/01-overview.png
+     Obsidian with a note open in the middle and the Multi Git sidebar on the right, on the Changes tab with a few staged and unstaged files. Repository dropdown and coloured branch chip visible.
+![Multi Git sidebar next to a note](docs/screenshots/01-overview.png)
+-->
+
 ## Requirements
 
 - Obsidian 1.14.4 or later, on the desktop (Windows, macOS or Linux). The plugin is desktop only.
@@ -12,12 +17,30 @@ A typical vault is one client, and each sub-folder is a project with its own rep
 
 ## Install
 
-Multi Git is not in the community plugin list yet. To install a build:
+Multi Git is an early test version and is not in the community plugin list yet. It runs `git` on your computer and changes files in your repositories (commits, branch switches, pulls), so try it on a copy of a project first and make sure your work is pushed or backed up.
 
-1. Build it: run `npm install` and `npm run release` in this folder (see [Development](#development)). It checks everything and writes the three files into `release/multi-git/`. (`npm run build` alone builds `main.js` and `styles.css` in the project folder.)
-2. Copy `main.js`, `manifest.json` and `styles.css` into `<your vault>/.obsidian/plugins/multi-git/`. Create the folder if it does not exist.
+### With BRAT (recommended)
+
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) installs a plugin straight from a GitHub release and keeps it up to date.
+
+1. In Obsidian, open Settings, Community plugins, turn off Restricted mode, click Browse, then install and enable **BRAT** (Obsidian42 - BRAT).
+2. Open the command palette and run **BRAT: Add a beta plugin for testing**.
+3. Paste `geryduyck/obsidian-multi-git` and click Add Plugin. Leave the version on the latest.
+4. In Settings, Community plugins, turn on **Multi Git**.
+5. Open the sidebar with the git branch icon in the ribbon, or run the command "Open Multi Git".
+
+BRAT checks for new versions when Obsidian starts. You can also run **BRAT: Check for updates to all beta plugins**.
+
+### By hand
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the latest [release](https://github.com/geryduyck/obsidian-multi-git/releases), or build them yourself: run `npm install` and `npm run release` in this folder (see [Development](#development)), which writes the three files into `release/multi-git/`.
+2. Copy the three files into `<your vault>/.obsidian/plugins/multi-git/`. Create the folder if it does not exist.
 3. In Obsidian, open Settings, Community plugins, turn on Multi Git.
 4. Open the sidebar with the git branch icon in the ribbon, or run the command "Open Multi Git".
+
+### Feedback
+
+Please report problems and ideas as [issues](https://github.com/geryduyck/obsidian-multi-git/issues). Say what you did, what you expected, what happened and which operating system you use.
 
 ## The ideas, in plain words
 
@@ -42,14 +65,49 @@ At the top: the repository dropdown (type to filter when you have more than seve
 - **History**: the graph of all branches (or only the current one), newest first, read in pages as you scroll. Choose a commit for its message and changed files; right click for "Create branch from here" or "Copy commit hash". Review notes show with their own icon.
 - **Reviews**: incoming and outgoing branches, and approved ones that are still on the shared copy. Each card offers View changes, Check out to test, Request changes and Approve. The list is as fresh as the last fetch, which the tab shows.
 
+<!-- SCREENSHOT 2: docs/screenshots/02-changes.png
+     The Changes tab close up: staged and unstaged files, the commit box with the branch name, and the warning shown when committing to main.
+![The Changes tab](docs/screenshots/02-changes.png)
+-->
+
+<!-- SCREENSHOT 3: docs/screenshots/03-branches.png
+     The Branches tab with three or four coloured branches, the ahead/behind counters, a parked-changes entry, and one row menu open.
+![The Branches tab](docs/screenshots/03-branches.png)
+-->
+
+<!-- SCREENSHOT 4: docs/screenshots/04-history.png
+     The History tab showing the coloured graph with a couple of merged branches and one commit selected, so the changed files list is visible.
+![The History graph](docs/screenshots/04-history.png)
+-->
+
+<!-- SCREENSHOT 5: docs/screenshots/05-reviews.png
+     The Reviews tab with one incoming and one outgoing review card, showing the View changes, Check out to test, Request changes and Approve buttons.
+![The Reviews tab](docs/screenshots/05-reviews.png)
+-->
+
 When a merge, a pull or a restore of parked changes ends in conflicts, a banner takes the place of the Changes tab, with Keep mine, Use theirs or Decide per section for each file, then Finish or Cancel. The resolver opens in the main area with word-level highlighting.
 
+<!-- SCREENSHOT 6: docs/screenshots/06-conflict-resolver.png
+     The conflict resolver in the main area, mine and theirs side by side with word-level highlighting, and the conflict banner in the sidebar. The test vault has two ready-made pull conflicts for this.
+![Resolving a conflict side by side](docs/screenshots/06-conflict-resolver.png)
+-->
+
 Switching branch, pulling or merging with unfinished changes asks what to do: commit first, park the changes and go on, or cancel.
+
+<!-- SCREENSHOT 7: docs/screenshots/07-unfinished-changes-prompt.png
+     The dialog asking what to do with unfinished changes when switching branch: commit first, park the changes and go on, or cancel.
+![Asking what to do with unfinished changes](docs/screenshots/07-unfinished-changes-prompt.png)
+-->
 
 ## Other places
 
 - The status bar shows the repository and the coloured branch of the open note; a click opens the sidebar.
 - The folder menu in the file explorer has "Multi Git: new branch here" and "Multi Git: show in Multi Git" for folders inside a repository.
+
+<!-- SCREENSHOT 8: docs/screenshots/08-status-bar-and-folder-menu.png
+     The status bar with the repository and coloured branch, and the file explorer folder menu showing the two Multi Git entries. A crop of the bottom bar plus the open menu is enough.
+![Status bar and folder menu](docs/screenshots/08-status-bar-and-folder-menu.png)
+-->
 
 ## Commands
 

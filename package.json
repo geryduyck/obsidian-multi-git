@@ -48,5 +48,6 @@
     "eslint-plugin-n": {
       "minimatch": "11.0.9"
     }
-  }
+  },
+  "license": "MIT"
 }
