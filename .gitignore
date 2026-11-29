@@ -17,6 +17,7 @@ coverage/
 .eslintcache
 *.tsbuildinfo
 /log
+/logs/
 
 # Local manual-test vaults created by scripts/make-test-vault.mjs
 *test-vault*/
